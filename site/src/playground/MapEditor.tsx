@@ -1,7 +1,7 @@
 // The playground's map: MapLibre with terra-draw for drawing and editing.
 // Loaded with React.lazy, and MapLibre and terra-draw are dynamic imports
 // inside it, so none of this is in the main bundle.
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { Map as MapLibreMap, GeoJSONSource } from "maplibre-gl"
 import type { TerraDraw as TD, GeoJSONStoreFeatures } from "terra-draw"
 import { SplineIcon, PentagonIcon, Undo2Icon, Redo2Icon, Trash2Icon, ScanIcon } from "lucide-react"
@@ -102,6 +102,37 @@ function geojsonOf(c: Collection | null, filter?: (l: Line) => boolean) {
   }
 }
 
+/**
+ * The lines on a plain background, in Web Mercator like the map: what the
+ * map's box shows until MapLibre is there.
+ */
+function Sketch({ collection, color }: { collection: Collection; color: string }) {
+  const drawn = useMemo(() => {
+    const y = (lat: number) => (-180 / Math.PI) * Math.log(Math.tan(Math.PI / 4 + (Math.max(-85, Math.min(85, lat)) * Math.PI) / 360))
+    let w = Infinity, n = Infinity, e = -Infinity, s = -Infinity
+    const paths = allLines(collection).map(({ line }) =>
+      line.pts
+        .filter(inRange)
+        .map((p, i) => {
+          const px = p[1], py = y(p[0])
+          w = Math.min(w, px); e = Math.max(e, px); n = Math.min(n, py); s = Math.max(s, py)
+          return `${i ? "L" : "M"}${r9(px)} ${r9(py)}`
+        })
+        .join("")
+    )
+    if (w > e) return null
+    // A single point or a straight line along an axis still needs a box.
+    const pad = Math.max(e - w, s - n, 1e-4) * 0.02
+    return { d: paths.join(""), box: `${w - pad} ${n - pad} ${e - w + 2 * pad} ${s - n + 2 * pad}` }
+  }, [collection])
+  if (!drawn) return null
+  return (
+    <svg viewBox={drawn.box} className="absolute inset-0 size-full p-12 pb-16" aria-hidden>
+      <path d={drawn.d} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  )
+}
+
 export default function MapEditor(props: Props) {
   const box = useRef<HTMLDivElement>(null)
   const mapRef = useRef<MapLibreMap | null>(null)
@@ -110,6 +141,24 @@ export default function MapEditor(props: Props) {
   const ids = useRef(new Map<string, { feature: number; index: number }>())
   const latest = useRef(props)
   const [ready, setReady] = useState(false)
+  // A finger taps and has no right button, so the hints say so.
+  const [touch] = useState(() => matchMedia("(pointer: coarse)").matches)
+  // MapLibre is 300 KB gzipped and about a second of main-thread work on a
+  // phone. From lg up the map is half the first screen, so it loads at once.
+  // Below that it waits for the first touch, key or scroll, or six seconds,
+  // and the box shows a sketch of the line until then.
+  const [wanted, setWanted] = useState(() => matchMedia("(min-width: 64rem)").matches)
+  useEffect(() => {
+    if (wanted) return
+    const go = () => setWanted(true)
+    const events = ["pointerdown", "pointermove", "touchstart", "keydown", "scroll", "wheel"] as const
+    for (const e of events) window.addEventListener(e, go, { passive: true })
+    const timer = setTimeout(go, 6000)
+    return () => {
+      for (const e of events) window.removeEventListener(e, go)
+      clearTimeout(timer)
+    }
+  }, [wanted])
   const [mode, setModeState] = useState<Mode>("select")
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const dark = useDark()
@@ -331,8 +380,9 @@ export default function MapEditor(props: Props) {
     draw.on("deselect", () => setSelectedId(null))
   }
 
-  // Create the map once it's needed.
+  // Create the map once it's wanted.
   useEffect(() => {
+    if (!wanted) return
     let cancelled = false
     Promise.all([
       import("maplibre-gl"),
@@ -395,7 +445,7 @@ export default function MapEditor(props: Props) {
       mapRef.current?.remove()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [wanted])
 
   // The geometry changed somewhere other than the map: redraw it, unless a
   // preview is showing (showPreview draws that).
@@ -475,19 +525,20 @@ export default function MapEditor(props: Props) {
 
   const empty = !allLines(props.collection).length
   // One short line about what a click does right now, or nothing.
+  const click = touch ? "Tap" : "Click"
   const hint = props.preview
     ? null
     : mode === "linestring"
       ? empty
-        ? "Click the map to start a line. Click the last point again to finish."
-        : "Click to add points. Click the last one again to finish."
+        ? `${click} the map to start a line. ${click} the last point again to finish.`
+        : `${click} to add points. ${click} the last one again to finish.`
       : mode === "polygon"
-        ? "Click to add corners. Click the first one to close it."
+        ? `${click} to add corners. ${click} the first one to close it.`
         : selectedId
-          ? "Drag a point to move it, or a midpoint to add one. Right-click a point to delete it."
+          ? `Drag a point to move it, or a midpoint to add one.${touch ? "" : " Right-click a point to delete it."}`
           : empty
             ? null
-            : "Click the line to edit it."
+            : `${click} the line to edit it.`
 
   const key = (children: ReactNode, label: string) => (
     <li className="flex items-center gap-1.5">
@@ -534,7 +585,10 @@ export default function MapEditor(props: Props) {
       </div>
       <div ref={box} className="relative min-h-0 flex-1" style={{ ["--line" as string]: colors.line }}>
         {!ready ? (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-xs text-muted-foreground">Loading the map</div>
+          <div className="pointer-events-none absolute inset-0 z-10">
+            <Sketch collection={props.collection} color={colors.line} />
+            {wanted ? <p className="absolute right-2 bottom-2 text-xs text-muted-foreground">Loading the map</p> : null}
+          </div>
         ) : null}
       </div>
       {/* Over the map's bottom left corner, clear of the attribution on the right. */}

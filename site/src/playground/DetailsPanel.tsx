@@ -42,7 +42,7 @@ export function DetailsPanel({ collection, out }: { collection: Collection; out:
         </tbody>
       </table>
       <p className="text-muted-foreground">
-        Lengths are great-circle distances. Sizes are for the polyline format picked in Output, one byte per character.
+        Lengths are great-circle distances. Sizes are for the encoded polyline at the precision picked in Output, one byte per character.
       </p>
     </div>
   )

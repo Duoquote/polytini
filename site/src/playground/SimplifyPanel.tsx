@@ -151,8 +151,8 @@ export function SimplifyPanel({
           {algorithm === "dp"
             ? "Douglas-Peucker keeps a point when it's further than the tolerance from the simplified line."
             : "Visvalingam removes the point with the flattest triangle until every triangle is at least the tolerance squared, in square meters."}{" "}
-          Sizes are for the polyline format picked in Output
-          {d !== undefined && out.kind === "google" ? `, at precision ${target.precision} after rounding` : ""}.
+          Sizes are for the encoded polyline, at the precision picked in Output
+          {target.precision !== out.precision ? `, lowered to ${target.precision} to match the rounding` : ""}.
         </p>
       </details>
     </div>

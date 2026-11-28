@@ -195,8 +195,11 @@ export function Output({
         </p>
       ) : (
         <pre
-          className={`h-28 resize-y overflow-auto border bg-muted/40 p-3 font-mono text-xs break-all whitespace-pre-wrap ${current?.error ? "text-destructive" : ""}`}
+          className={`h-24 resize-y overflow-auto border bg-muted/40 p-3 font-mono text-xs break-all whitespace-pre-wrap ${current?.error ? "text-destructive" : ""}`}
           tabIndex={0}
+          role="textbox"
+          aria-readonly="true"
+          aria-multiline="true"
           aria-label="Output text"
         >
           {text.length > SHOWN ? text.slice(0, SHOWN) : text || " "}

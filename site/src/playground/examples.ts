@@ -14,6 +14,7 @@ export type Example = {
   title: string
   /** What it shows, one line. */
   note: string
+  /** Where it's from and its license, as a sentence that follows the note. */
   credit: string
   /** The input text. A function for the ones built on demand. */
   text: () => string
@@ -25,6 +26,7 @@ const GRAPHHOPPER_3D = "_p~iF~ps|Uo}@_ulLnnqC_anF_mqNvxq`@?"
 const RING = "agt`FckqvEAFHNnAn@fALDNp@|@`@d@x@x@FFz@bAHJLLRVX`@|@tAd@hA`AzCl@zBN\\l@hABDpAgAhByA^a@HMJ_@hADIrA?`@@JHVn@xA^j@DJhAxAnAvA^r@r@`AxLiGt@mAFJZj@d@r@JLJTNXLZVZzCrB~@l@z@l@B@i@rAx@x@z@RNBHFFDHR~@rCfC`CzDzAnC`AbBMrAKnBUj@GjHs@?_@@mEDgAHu@RgBhAwHeOcCsCq@VwDPwBEyE?yC?kFEeAWG[CKUBkEHqHe@AmBDwBJwABM?wAAUFOEg@?iBDuAHkAPy@d@q@Xe@Lm@Na@N}@Zk@Xs@`@SHy@T[JeBt@k@XWJm@P{Bp@}@PwBZoBTG@EQ?Gq@_@i@Se@KOEe@E[AGAo@E]Km@Qe@K[EWEYEi@EY?YBo@Vo@T}@Ny@Jy@P]Jy@ViA`@cA`@OI"
 
 const OSM = "Route data © OpenStreetMap contributors, ODbL."
+const GOOGLE_PAGE = "From Google's Encoded Polyline Algorithm Format page, CC BY 4.0."
 // Pretty JSON with each coordinate pair on one line.
 const geojson = (v: unknown) => JSON.stringify(v, null, 2).replace(/\[\s+(-?[\d.]+),\s+(-?[\d.]+)\s+\]/g, "[$1, $2]")
 const lngLat = (pts: number[][]) => pts.map((p) => [p[1], p[0]])
@@ -35,7 +37,7 @@ export const EXAMPLES: Example[] = [
     group: EXAMPLE_GROUPS[0],
     title: "Google's example",
     note: "Precision 5, three points in California.",
-    credit: "Google's Encoded Polyline Algorithm Format page, CC BY 4.0.",
+    credit: GOOGLE_PAGE,
     text: () => GOOGLE,
   },
   {
@@ -43,7 +45,7 @@ export const EXAMPLES: Example[] = [
     group: EXAMPLE_GROUPS[0],
     title: "OSRM route, polyline6",
     note: "A driving route through Berlin from OSRM's demo server.",
-    credit: "OSRM demo server, saved in polytini's test fixtures. " + OSM,
+    credit: OSM,
     text: () => BERLIN,
   },
   {
@@ -51,7 +53,7 @@ export const EXAMPLES: Example[] = [
     group: EXAMPLE_GROUPS[0],
     title: "Valhalla route",
     note: "Valhalla's native shape, precision 6.",
-    credit: "FOSSGIS Valhalla server (Valhalla is MIT), saved in polytini's test fixtures. " + OSM,
+    credit: "From the FOSSGIS Valhalla server. " + OSM,
     text: () => VALHALLA,
   },
   {
@@ -59,7 +61,7 @@ export const EXAMPLES: Example[] = [
     group: EXAMPLE_GROUPS[0],
     title: "GraphHopper with elevation",
     note: "Three values per point: elevation third, times 100.",
-    credit: "GraphHopper's own tests (Apache-2.0).",
+    credit: "From GraphHopper's own tests (Apache-2.0).",
     text: () => GRAPHHOPPER_3D,
   },
   {
@@ -67,7 +69,7 @@ export const EXAMPLES: Example[] = [
     group: EXAMPLE_GROUPS[0],
     title: "Mapbox Directions, polyline6",
     note: "A Directions API route at precision 6.",
-    credit: "mapbox-java test data (MIT).",
+    credit: "From mapbox-java's test data (MIT).",
     text: () => MAPBOX6,
   },
   {
@@ -107,7 +109,7 @@ export const EXAMPLES: Example[] = [
     group: EXAMPLE_GROUPS[1],
     title: "MultiLineString GeoJSON",
     note: "The same trip from OSRM and Valhalla, two lines in one geometry.",
-    credit: "OSRM demo server and FOSSGIS Valhalla server. " + OSM,
+    credit: "From the OSRM demo server and the FOSSGIS Valhalla server. " + OSM,
     text: () =>
       geojson({
         type: "Feature",
@@ -120,7 +122,7 @@ export const EXAMPLES: Example[] = [
     group: EXAMPLE_GROUPS[1],
     title: "WKT",
     note: "Google's example as a LINESTRING, longitude first.",
-    credit: "Google's Encoded Polyline Algorithm Format page, CC BY 4.0.",
+    credit: GOOGLE_PAGE,
     text: () => "LINESTRING (" + decode(GOOGLE).map((p) => p[1] + " " + p[0]).join(", ") + ")",
   },
   {
@@ -128,7 +130,7 @@ export const EXAMPLES: Example[] = [
     group: EXAMPLE_GROUPS[2],
     title: "Longitude first",
     note: "Google's example encoded as [lng, lat]: latitude -120 can't be right.",
-    credit: "Google's Encoded Polyline Algorithm Format page, CC BY 4.0.",
+    credit: GOOGLE_PAGE,
     text: () => encode(decode(GOOGLE), { order: "lnglat" }),
   },
   {
@@ -136,7 +138,7 @@ export const EXAMPLES: Example[] = [
     group: EXAMPLE_GROUPS[2],
     title: "Cut off",
     note: "Google's example cut after 17 characters, in the middle of a point.",
-    credit: "Google's Encoded Polyline Algorithm Format page, CC BY 4.0.",
+    credit: GOOGLE_PAGE,
     text: () => GOOGLE.slice(0, 17),
   },
   {
@@ -144,7 +146,7 @@ export const EXAMPLES: Example[] = [
     group: EXAMPLE_GROUPS[2],
     title: "Invalid character",
     note: "A space in the middle, like a line wrap in an email.",
-    credit: "Google's Encoded Polyline Algorithm Format page, CC BY 4.0.",
+    credit: GOOGLE_PAGE,
     text: () => GOOGLE.slice(0, 14) + " " + GOOGLE.slice(14),
   },
   {
@@ -152,7 +154,7 @@ export const EXAMPLES: Example[] = [
     group: EXAMPLE_GROUPS[2],
     title: "Precision mismatch",
     note: "The Berlin route saved after decoding at 5 instead of 6: everything ten times too big.",
-    credit: "OSRM demo server. " + OSM,
+    credit: OSM,
     text: () =>
       geojson({ type: "LineString", coordinates: lngLat(decode(BERLIN, 5).slice(0, 40)) }),
   },

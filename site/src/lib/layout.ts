@@ -10,6 +10,7 @@ export const CONTAINER = "mx-auto max-w-[88rem] px-4 sm:px-6"
  * enough to leave room for that panel.
  */
 export const MAP_BOX =
-  "z-20 h-[42svh] min-h-64 min-w-0 scroll-mt-12 bg-background [grid-area:map] lg:h-[calc(100svh-5.5rem)] lg:min-h-[30rem] [@media(min-height:600px)]:sticky [@media(min-height:600px)]:top-12 lg:[@media(min-height:600px)]:top-16"
+  "z-20 h-[42svh] min-h-64 min-w-0 scroll-mt-12 bg-background [grid-area:map] lg:h-[calc(100svh-5.25rem)] lg:min-h-[30rem] [@media(min-height:600px)]:sticky [@media(min-height:600px)]:top-12 lg:[@media(min-height:600px)]:top-16"
 
-export const PANEL_BOX = "flex min-w-0 flex-col gap-4 [grid-area:panel]"
+/** The panel next to the map. index.css keeps what's focused in it clear of the map (.pg-panel). */
+export const PANEL_BOX = "pg-panel flex min-w-0 flex-col gap-4 [grid-area:panel]"

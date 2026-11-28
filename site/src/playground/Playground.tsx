@@ -41,7 +41,7 @@ const TOOLS: { id: Tool; title: string; about: string }[] = [
 const DEFAULT_OUT: PolylineOut = { kind: "google", precision: 5, dims: 2 }
 // The page opens on the Berlin route.
 const START = EXAMPLES.find((e) => e.id === "osrm6")!
-const about = (e: Example) => `${e.note} Source: ${e.credit}`
+const about = (e: Example) => `${e.note} ${e.credit}`
 
 /** The output that matches a polyline reading, so an edit comes back out in the format it came in. */
 const outFor = (i: Interp | undefined, c: Collection): PolylineOut | null =>
@@ -287,7 +287,7 @@ export function Playground() {
         </Suspense>
       </div>
 
-      <div ref={panel} className={`${PANEL_BOX} scroll-mt-[calc(max(42svh,16rem)+4rem)] lg:scroll-mt-16`}>
+      <div ref={panel} className={PANEL_BOX}>
         {open ? (
           <section aria-labelledby="pg-tool-title" className="flex flex-col gap-3">
             <div className="flex items-center gap-3 border-b pb-3">
@@ -372,7 +372,7 @@ export function Playground() {
                 spellCheck={false}
                 autoComplete="off"
                 placeholder="Paste a polyline, GeoJSON, WKT, GPX, KML, CSV or coordinates, or drop a file here. Or draw on the map."
-                className="field-sizing-fixed h-28 max-h-72 font-mono text-xs break-all"
+                className="field-sizing-fixed h-24 max-h-72 font-mono text-xs break-all"
                 aria-describedby="pg-detected"
                 onFocus={(e) => {
                   if (fileName) {
@@ -409,6 +409,7 @@ export function Playground() {
                   pristine.current = false
                   input.current?.focus()
                   input.current?.setSelectionRange(i, Math.min(text.length, i + 1))
+                  input.current?.scrollIntoView({ block: "nearest" })
                 }}
               />
               {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}

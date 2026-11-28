@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react"
 import { MoonIcon, SunIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useTheme } from "@/components/theme-provider"
+import { BERLIN } from "@/lib/examples"
 import { CONTAINER, MAP_BOX, PANEL_BOX } from "@/lib/layout"
 import { useDark } from "@/lib/use-dark"
 import light from "@/assets/logo/light.webp"
@@ -72,14 +73,24 @@ export function App() {
         <section
           id="playground"
           aria-labelledby="hero-title"
-          className={`${CONTAINER} grid scroll-mt-12 gap-4 py-4 [grid-template-areas:'intro'_'map'_'panel'] lg:grid-cols-[minmax(0,27rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6 lg:py-6 lg:[grid-template-areas:'intro_map'_'panel_map']`}
+          className={`${CONTAINER} grid scroll-mt-12 gap-4 py-4 [grid-template-areas:'intro'_'map'_'panel'] lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:items-start lg:gap-x-6 lg:py-5 lg:[grid-template-areas:'intro_map'_'panel_map']`}
         >
           <Hero />
           <Suspense
             fallback={
               <>
                 <div className={`${MAP_BOX} border bg-muted`} />
-                <div className={`${PANEL_BOX} min-h-96`} />
+                {/* The panel's first rows as they'll be, with the example the
+                    playground opens on, so the page doesn't wait for the
+                    playground's chunk to show its biggest block of text. */}
+                <div className={`${PANEL_BOX} min-h-96`} aria-hidden>
+                  <div className="flex flex-col gap-1.5">
+                    <p className="flex h-7 items-center text-xs">Input</p>
+                    <p className="h-24 overflow-hidden border border-input px-2.5 py-2 font-mono text-xs break-all dark:bg-input/30">
+                      {location.hash.startsWith("#s=") ? "" : BERLIN}
+                    </p>
+                  </div>
+                </div>
               </>
             }
           >

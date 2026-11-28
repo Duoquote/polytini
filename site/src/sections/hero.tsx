@@ -41,10 +41,10 @@ export function Hero() {
       </div>
       <p className="text-sm sm:text-base">
         Encode and decode Google encoded polylines, the short strings Google Maps, OSRM and Valhalla return for
-        routes.
-      </p>
-      <p className="text-sm text-muted-foreground">
-        Paste one to see it on the map, or draw a line to get one. It runs in your browser.
+        routes.{" "}
+        <span className="text-muted-foreground">
+          Paste one to see it on the map, or draw a line to get one. It runs in your browser.
+        </span>
       </p>
       <div className="hidden sm:block">
         <CommandLine command={INSTALL} />
