@@ -14,15 +14,15 @@ const start = () => run(initialGeometry(), { type: "set", collection: A, origin:
 describe("preview, then apply", () => {
   test("a preview commits nothing", () => {
     const s0 = start()
-    const s = run(s0, { type: "preview", source: "compact", result: B, label: "x" })
+    const s = run(s0, { type: "preview", source: "simplify", result: B, label: "x" })
     expect(s.collection).toBe(A)
     expect(s.past).toBe(s0.past)
     expect(s.version).toBe(s0.version)
-    expect(s.pending).toEqual({ source: "compact", label: "x", result: B })
+    expect(s.pending).toEqual({ source: "simplify", label: "x", result: B })
   })
 
   test("live updates replace the preview, still without committing", () => {
-    const s = run(start(), { type: "preview", source: "compact", result: B }, { type: "preview", source: "compact", result: C })
+    const s = run(start(), { type: "preview", source: "simplify", result: B }, { type: "preview", source: "simplify", result: C })
     expect(s.pending?.result).toBe(C)
     expect(s.collection).toBe(A)
     expect(s.past).toHaveLength(1)
@@ -43,7 +43,7 @@ describe("preview, then apply", () => {
 
   test("cancel restores: nothing committed, nothing pending", () => {
     const s0 = start()
-    const s = run(s0, { type: "preview", source: "compact", result: B }, { type: "cancel" })
+    const s = run(s0, { type: "preview", source: "simplify", result: B }, { type: "cancel" })
     expect(s.collection).toBe(A)
     expect(s.pending).toBeNull()
     expect(s.past).toBe(s0.past)
@@ -56,14 +56,14 @@ describe("preview, then apply", () => {
     expect(run(s0, { type: "cancel" })).toBe(s0)
   })
 
-  test("a tab closing drops only its own preview", () => {
-    const s = run(start(), { type: "preview", source: "reading", result: C })
-    expect(run(s, { type: "preview", source: "compact", result: null }).pending?.source).toBe("reading")
-    expect(run(s, { type: "preview", source: "reading", result: null }).pending).toBeNull()
+  test("a tool closing drops only its own preview", () => {
+    const s = run(start(), { type: "preview", source: "fix", result: C })
+    expect(run(s, { type: "preview", source: "simplify", result: null }).pending?.source).toBe("fix")
+    expect(run(s, { type: "preview", source: "fix", result: null }).pending).toBeNull()
   })
 
   test("a hand edit keeps the preview for the tool to recompute; new input drops it", () => {
-    const s = run(start(), { type: "preview", source: "compact", result: B })
+    const s = run(start(), { type: "preview", source: "simplify", result: B })
     const edited = run(s, { type: "set", collection: C, origin: "table" })
     expect(edited.collection).toBe(C)
     expect(edited.pending?.result).toBe(B)
@@ -81,7 +81,7 @@ describe("preview, then apply", () => {
       start(),
       { type: "set", collection: C, origin: "map", commit: false },
       { type: "set", collection: C, origin: "map" },
-      { type: "preview", source: "compact", result: B },
+      { type: "preview", source: "simplify", result: B },
       { type: "apply" }
     )
     expect(s.past.map((c) => c)).toEqual([initialGeometry().collection, A, C])

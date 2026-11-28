@@ -270,20 +270,25 @@ export type FixId =
   | "merge"
   | "snap"
 
-export const FIXES: { id: FixId; label: string; explain: string }[] = [
-  { id: "swap", label: "Swap lat/lng", explain: "For lines written longitude first. Each point's two values trade places." },
-  { id: "rescale", label: "Fix precision mismatch", explain: "Scales by the power of ten that puts the line back where it's plausible, like 525.17 to 52.517." },
-  { id: "tail", label: "Drop the dangling tail", explain: "Removes the last point or two when they jump far from the rest, what a cut-off string leaves." },
-  { id: "dedupe", label: "Remove duplicates", explain: "Drops a point that repeats the one before it." },
-  { id: "spikes", label: "Remove spikes", explain: "Drops a point that shoots far off the path and comes straight back." },
-  { id: "range-drop", label: "Drop out-of-range points", explain: "Removes points past ±90 latitude or ±180 longitude." },
-  { id: "range-clamp", label: "Clamp out-of-range points", explain: "Clamps latitude to ±90 and wraps longitude into ±180." },
-  { id: "close", label: "Close rings", explain: "Repeats the first point at the end, for polygon rings." },
-  { id: "open", label: "Open rings", explain: "Drops the repeated last point, so a ring becomes a plain line." },
-  { id: "reverse", label: "Reverse direction", explain: "Runs each line from its end to its start." },
-  { id: "split", label: "Split at gaps", explain: "Cuts a line where two points are far apart: 20 times the usual step, and at least 1 km." },
-  { id: "merge", label: "Merge lines", explain: "Joins every line into one, picking the order with the shortest jumps." },
-  { id: "snap", label: "Round to precision", explain: "Rounds every coordinate to the output precision's grid." },
+/**
+ * Every fix, in the order the panel lists them. A "repair" only changes a
+ * line that has the problem, so a count above zero means it found one. A
+ * "change" does something to any line, like reversing it.
+ */
+export const FIXES: { id: FixId; kind: "repair" | "change"; label: string; explain: string }[] = [
+  { id: "rescale", kind: "repair", label: "Fix a wrong precision", explain: "For coordinates ten times too big or too small. Scales them by the power of ten that puts the line somewhere plausible, like 525.17 to 52.517." },
+  { id: "tail", kind: "repair", label: "Remove a stray end", explain: "Removes the last point or two when they jump far from the rest, which is what a cut-off string leaves." },
+  { id: "dedupe", kind: "repair", label: "Remove repeated points", explain: "Drops a point that repeats the one before it." },
+  { id: "spikes", kind: "repair", label: "Remove spikes", explain: "Drops a point that shoots far off the path and comes straight back." },
+  { id: "range-drop", kind: "repair", label: "Remove points off the map", explain: "Removes points past ±90 latitude or ±180 longitude." },
+  { id: "range-clamp", kind: "repair", label: "Pull points back onto the map", explain: "Clamps latitude to ±90 and wraps longitude into ±180." },
+  { id: "split", kind: "repair", label: "Split at gaps", explain: "Cuts a line where two points are far apart: 20 times the usual step, and at least 1 km." },
+  { id: "swap", kind: "change", label: "Swap latitude and longitude", explain: "For lines written longitude first. Each point's two values trade places." },
+  { id: "reverse", kind: "change", label: "Reverse the direction", explain: "Runs each line from its end to its start." },
+  { id: "close", kind: "change", label: "Close into a ring", explain: "Repeats the first point at the end, for polygon rings." },
+  { id: "open", kind: "change", label: "Open a ring", explain: "Drops the repeated last point, so a ring becomes a plain line." },
+  { id: "merge", kind: "change", label: "Join the lines into one", explain: "Joins every line into one, picking the order with the shortest jumps." },
+  { id: "snap", kind: "change", label: "Round the coordinates", explain: "Rounds every coordinate to a number of decimals, the output precision to start with." },
 ]
 
 /** The fixes' settings. Each fix reads the ones it has; anything left out takes its default. */
@@ -298,7 +303,7 @@ export type FixParams = {
   digits?: number
 }
 
-/** The setting each fix has, for the Fix tab's controls. */
+/** The setting each fix has, for the panel's controls. */
 export const FIX_PARAM: Partial<Record<FixId, keyof FixParams>> = {
   rescale: "k",
   tail: "factor",
