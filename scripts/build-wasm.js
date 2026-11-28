@@ -14,7 +14,7 @@ const dir = new URL('../', import.meta.url);
 const read = (f) => readFileSync(new URL(f, dir), 'utf8');
 
 const w = await wabt();
-const mod = w.parseWat('polytini.wat', read('wasm/polytini.wat'));
+const mod = w.parseWat('polytini.wat', read('wasm/polytini.wat'), { simd: true });
 mod.resolveNames();
 mod.validate();
 const { buffer } = mod.toBinary({ write_debug_names: false });
@@ -24,7 +24,7 @@ const m = binaryen.parseText(read('wasm/polytini-strings.wat'));
 // An explicit list, so CompactImports stays off: with binaryen's compact
 // import encoding, no engine accepted the module.
 const F = binaryen.Features;
-m.setFeatures(F.MutableGlobals | F.NontrappingFPToInt | F.BulkMemory | F.SignExt | F.ReferenceTypes | F.Multivalue | F.GC);
+m.setFeatures(F.MutableGlobals | F.NontrappingFPToInt | F.BulkMemory | F.SignExt | F.ReferenceTypes | F.Multivalue | F.GC | F.SIMD128);
 if (!m.validate()) throw new Error('wasm/polytini-strings.wat is not valid');
 const strings = m.emitBinary();
 m.dispose();
