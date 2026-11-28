@@ -4,7 +4,7 @@ import * as flexible from "@duoquote/polytini/flexible"
 import { fromLines, type Collection, type Pt } from "../model"
 import * as F from "../fixes"
 import { compact, douglasPeucker, visvalingam, deviation } from "../compact"
-import { encodeCollection, presetOut, stats } from "../encode"
+import { encodeCollection, stats, withElevation, type PolylineOut } from "../encode"
 import { fromHash, toHash } from "../share"
 import { haversine } from "../geo"
 import { realWorld } from "./fixtures"
@@ -139,14 +139,23 @@ describe("compaction", () => {
 
 describe("encode and stats", () => {
   const c = line(decode(GOOGLE))
-  test("Google at a precision, and a preset", () => {
+  test("Google at precision 5 and 6", () => {
     expect(encodeCollection(c, { kind: "google", precision: 5, dims: 2 })).toBe(GOOGLE)
-    expect(decode(encodeCollection(c, presetOut("osrm6")), 6)).toEqual(decode(GOOGLE))
+    expect(decode(encodeCollection(c, { kind: "google", precision: 6, dims: 2 }), 6)).toEqual(decode(GOOGLE))
   })
-  test("GraphHopper 3D keeps the elevation", () => {
+  test("with elevation, the GraphHopper way", () => {
     const z = line([[38.5, -120.2, 10], [40.7, -120.95, 20]])
-    const s = encodeCollection(z, presetOut("graphhopper3d"))
-    expect(decode(s, { dimensions: 3, zFactor: 100 })).toEqual([[38.5, -120.2, 10], [40.7, -120.95, 20]])
+    const out = withElevation({ kind: "google", precision: 5, dims: 2 }, true)
+    expect(out).toEqual({ kind: "google", precision: 5, dims: 3, zFactor: 100 })
+    expect(decode(encodeCollection(z, out), { dimensions: 3, zFactor: 100 })).toEqual([[38.5, -120.2, 10], [40.7, -120.95, 20]])
+    // Off again: two values per point, and the input's own factor is kept for next time.
+    expect(decode(encodeCollection(z, withElevation({ ...out, zFactor: 1e5 }, false)))).toEqual([[38.5, -120.2], [40.7, -120.95]])
+    expect(withElevation(withElevation({ ...out, zFactor: 1e5 }, false), true)).toMatchObject({ dims: 3, zFactor: 1e5 })
+  })
+  test("elevation in a Flexible Polyline", () => {
+    const flat: PolylineOut = { kind: "flexible", precision: 5, thirdDim: 0, thirdDimPrecision: 0 }
+    expect(withElevation(flat, true)).toEqual({ kind: "flexible", precision: 5, thirdDim: 3, thirdDimPrecision: 1 })
+    expect(withElevation(withElevation(flat, true), false)).toEqual(flat)
   })
   test("HERE Flexible with elevation", () => {
     const z = line([[50.10228, 8.69821, 112.5], [50.10201, 8.69567, 113.1]])

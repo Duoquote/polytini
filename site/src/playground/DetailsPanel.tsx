@@ -3,7 +3,7 @@ import { encodeCollection, gzipSize, stats, type PolylineOut } from "./encode"
 import { formatMeters } from "./geo"
 import type { Collection } from "./model"
 
-export function StatsPanel({ collection, out }: { collection: Collection; out: PolylineOut }) {
+export function DetailsPanel({ collection, out }: { collection: Collection; out: PolylineOut }) {
   const encoded = encodeCollection(collection, out)
   const s = stats(collection, encoded)
   const [gz, setGz] = useState<number | null>(null)
@@ -27,25 +27,23 @@ export function StatsPanel({ collection, out }: { collection: Collection; out: P
     ["Longest segment", formatMeters(s.segment.max)],
   ]
   return (
-    <table className="w-full text-xs">
-      <caption className="sr-only">Statistics of the current geometry</caption>
-      <tbody>
-        {rows.map(([k, v]) => (
-          <tr key={k} className="border-t first:border-t-0">
-            <th scope="row" className="py-1.5 pr-3 text-left font-normal text-muted-foreground">
-              {k}
-            </th>
-            <td className="py-1.5 font-mono tabular-nums">{v}</td>
-          </tr>
-        ))}
-      </tbody>
-      <tfoot>
-        <tr>
-          <td colSpan={2} className="pt-2 text-muted-foreground">
-            Lengths are great-circle (haversine) distances. Sizes are for the output format above, one ASCII byte per character.
-          </td>
-        </tr>
-      </tfoot>
-    </table>
+    <div className="flex flex-col gap-2 text-xs">
+      <table className="w-full">
+        <caption className="sr-only">Numbers for the line on the map</caption>
+        <tbody>
+          {rows.map(([k, v]) => (
+            <tr key={k} className="border-b">
+              <th scope="row" className="py-1.5 pr-3 text-left font-normal text-muted-foreground">
+                {k}
+              </th>
+              <td className="py-1.5 font-mono tabular-nums">{v}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-muted-foreground">
+        Lengths are great-circle distances. Sizes are for the polyline format picked in Output, one byte per character.
+      </p>
+    </div>
   )
 }

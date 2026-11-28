@@ -1,10 +1,10 @@
 // The playground's map: MapLibre with terra-draw for drawing and editing.
 // Loaded with React.lazy, and MapLibre and terra-draw are dynamic imports
 // inside it, so none of this is in the main bundle.
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import type { Map as MapLibreMap, GeoJSONSource } from "maplibre-gl"
 import type { TerraDraw as TD, GeoJSONStoreFeatures } from "terra-draw"
-import { MousePointer2Icon, SplineIcon, PentagonIcon, Undo2Icon, Redo2Icon, Trash2Icon, ScanIcon } from "lucide-react"
+import { SplineIcon, PentagonIcon, Undo2Icon, Redo2Icon, Trash2Icon, ScanIcon } from "lucide-react"
 import { cn } from "cn"
 import { Button } from "@/components/ui/button"
 import { useDark } from "@/lib/use-dark"
@@ -18,9 +18,10 @@ const STYLE = {
   dark: "https://tiles.openfreemap.org/styles/dark",
 }
 const COLORS = MAP_COLORS
-const PADDING = { top: 48, right: 48, bottom: 72, left: 48 }
+const PADDING = { top: 48, right: 48, bottom: 64, left: 48 }
 
 export type Hover = { line: number; index: number } | null
+/** "select" is editing: the mode whenever nothing is being drawn. */
 type Mode = "select" | "linestring" | "polygon"
 
 type Props = {
@@ -32,6 +33,8 @@ type Props = {
   fitKey: number
   /** A pending change. While there is one, the map shows it over the current geometry and editing on the map pauses. */
   preview: Collection | null
+  /** What the pending change is, for the legend. */
+  previewLabel: string
   hover: Hover
   selectedLine: number
   onChange: (c: Collection, commit: boolean) => void
@@ -355,7 +358,7 @@ export default function MapEditor(props: Props) {
       map.once("load", () => {
         if (box.current && box.current.clientWidth < 640) box.current.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show")
       })
-      map.getCanvas().setAttribute("aria-label", "Map editor. Use the toolbar to draw lines and polygons or select one to edit its points.")
+      map.getCanvas().setAttribute("aria-label", "Map. Use the toolbar above it to draw a line or a polygon, or click a line to edit its points.")
       mapRef.current = map
       map.once("style.load", async () => {
         addLayers(map)
@@ -397,8 +400,12 @@ export default function MapEditor(props: Props) {
   // The geometry changed somewhere other than the map: redraw it, unless a
   // preview is showing (showPreview draws that).
   useEffect(() => {
-    if (!ready || props.version === 0) return
-    if (latest.current.origin !== "map" && !latest.current.preview) load(props.collection)
+    if (!ready) return
+    if (props.version !== 0 && latest.current.origin !== "map" && !latest.current.preview) load(props.collection)
+    // An empty map is ready to draw on: the first click starts a line.
+    // Geometry arriving from the input or the history ends that.
+    if (latest.current.origin === "map" || latest.current.preview) return
+    setMode(allLines(props.collection).length ? "select" : "linestring")
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.version, ready])
 
@@ -440,36 +447,59 @@ export default function MapEditor(props: Props) {
       previewing.current = false
       if (latest.current.preview) showPreview()
       else load(latest.current.collection)
-      setModeState("select")
+      setMode(latest.current.preview || allLines(latest.current.collection).length ? "select" : "linestring")
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dark, ready])
 
   const setMode = (m: Mode) => {
-    drawRef.current?.setMode(m)
+    if (drawRef.current && drawRef.current.getMode() !== m) drawRef.current.setMode(m)
     setModeState(m)
   }
 
-  const tool = (m: Mode, label: string, Icon: typeof SplineIcon) => (
+  // A draw button starts its mode; pressing it again goes back to editing.
+  const tool = (m: Mode, label: string, Icon: typeof SplineIcon, text?: string) => (
     <Button
       type="button"
-      size="icon-sm"
+      size={text ? "sm" : "icon-sm"}
       variant={mode === m ? "default" : "outline"}
       aria-pressed={mode === m}
       aria-label={label}
       title={label}
       disabled={!ready || !!props.preview}
-      onClick={() => setMode(m)}
+      onClick={() => setMode(mode === m ? "select" : m)}
     >
-      <Icon />
+      <Icon /> {text}
     </Button>
+  )
+
+  const empty = !allLines(props.collection).length
+  // One short line about what a click does right now, or nothing.
+  const hint = props.preview
+    ? null
+    : mode === "linestring"
+      ? empty
+        ? "Click the map to start a line. Click the last point again to finish."
+        : "Click to add points. Click the last one again to finish."
+      : mode === "polygon"
+        ? "Click to add corners. Click the first one to close it."
+        : selectedId
+          ? "Drag a point to move it, or a midpoint to add one. Right-click a point to delete it."
+          : empty
+            ? null
+            : "Click the line to edit it."
+
+  const key = (children: ReactNode, label: string) => (
+    <li className="flex items-center gap-1.5">
+      {children}
+      {label}
+    </li>
   )
 
   return (
     <div className={cn("relative flex flex-col overflow-hidden border bg-muted", props.className)}>
-      <div role="toolbar" aria-label="Map tools" className="flex flex-wrap items-center gap-1 border-b bg-background p-1.5">
-        {tool("select", "Select and edit", MousePointer2Icon)}
-        {tool("linestring", "Draw a line", SplineIcon)}
+      <div role="toolbar" aria-label="Map tools" className="flex items-center gap-1 border-b bg-background p-1.5">
+        {tool("linestring", "Draw a line", SplineIcon, "Draw a line")}
         {tool("polygon", "Draw a polygon", PentagonIcon)}
         <span className="mx-1 h-5 w-px bg-border" aria-hidden />
         <Button type="button" size="icon-sm" variant="outline" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!props.canUndo} onClick={props.undo}>
@@ -490,29 +520,57 @@ export default function MapEditor(props: Props) {
             drawRef.current.removeFeatures([selectedId])
             setSelectedId(null)
             const c = read()
-            if (c) props.onChange(c, true)
+            if (!c) return
+            props.onChange(c, true)
+            // Nothing left: back to drawing, like any empty map.
+            if (!allLines(c).length) setMode("linestring")
           }}
         >
           <Trash2Icon />
         </Button>
-        <Button type="button" size="icon-sm" variant="outline" aria-label="Zoom to the geometry" title="Zoom to the geometry" disabled={!ready} onClick={() => fit(props.collection)}>
+        <Button type="button" size="icon-sm" variant="outline" className="ml-auto" aria-label="Zoom to the line" title="Zoom to the line" disabled={!ready || empty} onClick={() => fit(props.collection)}>
           <ScanIcon />
         </Button>
-        <span className="ml-auto hidden px-1 text-xs text-muted-foreground sm:block">
-          {props.preview
-            ? "Previewing a change. Apply or cancel it to edit on the map."
-            : mode === "select"
-            ? "Click a line to edit. Drag points, drag a midpoint to add one, right-click a point to delete it."
-            : mode === "linestring"
-              ? "Click to add points, click the last one again to finish."
-              : "Click to add corners, click the first one to close."}
-        </span>
       </div>
       <div ref={box} className="relative min-h-0 flex-1" style={{ ["--line" as string]: colors.line }}>
         {!ready ? (
-          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-xs text-muted-foreground">Loading map</div>
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-xs text-muted-foreground">Loading the map</div>
         ) : null}
       </div>
+      {/* Over the map's bottom left corner, clear of the attribution on the right. */}
+      {props.preview ? (
+        <div role="status" className="absolute bottom-2 left-2 z-10 flex max-w-[calc(100%-3.5rem)] flex-col gap-1.5 border bg-background/95 p-2 text-xs shadow-sm">
+          <p className="font-medium">{props.previewLabel || "Previewing a change"}</p>
+          <ul className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground" aria-label="Legend">
+            {key(
+              <svg width="28" height="8" aria-hidden>
+                <line x1="0" y1="4" x2="28" y2="4" stroke={colors.current} strokeWidth="2.5" strokeDasharray="5 3.75" />
+              </svg>,
+              "now"
+            )}
+            {key(
+              <svg width="28" height="8" aria-hidden>
+                <line x1="2" y1="4" x2="26" y2="4" stroke={colors.line} strokeWidth="3" strokeLinecap="round" />
+              </svg>,
+              "after"
+            )}
+            {key(
+              <svg width="10" height="10" aria-hidden>
+                <circle cx="5" cy="5" r="3.5" fill="none" stroke={colors.current} strokeWidth="1.25" />
+              </svg>,
+              "removed"
+            )}
+            {key(
+              <svg width="10" height="10" aria-hidden>
+                <circle cx="5" cy="5" r="4" fill={colors.line} stroke={colors.halo} strokeWidth="1" />
+              </svg>,
+              "added or moved"
+            )}
+          </ul>
+        </div>
+      ) : hint && ready ? (
+        <p className="pointer-events-none absolute bottom-2 left-2 z-10 max-w-[calc(100%-3.5rem)] border bg-background/95 px-2 py-1 text-xs text-muted-foreground shadow-sm">{hint}</p>
+      ) : null}
     </div>
   )
 }

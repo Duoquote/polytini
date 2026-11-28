@@ -58,7 +58,7 @@ export function PointsPanel({
   const page = hover && hover.line === selected ? Math.floor(hover.index / PAGE) : manual.line === selected ? manual.page : 0
   const setPage = (p: number) => setManual({ line: selected, page: p })
 
-  if (!sel) return <p className="text-xs text-muted-foreground">No points yet. Paste something above, or draw on the map.</p>
+  if (!sel) return <p className="text-xs text-muted-foreground">No points yet. Draw a line on the map first.</p>
 
   const edit = (i: number, k: number, v: number) => {
     const features = collection.features.map((f, fi) =>
@@ -89,6 +89,7 @@ export function PointsPanel({
   const start = page * PAGE
   return (
     <div className="flex flex-col gap-2">
+      <p className="text-xs text-muted-foreground">Click a number to edit it. Enter or leaving the field applies it.</p>
       {lines.length > 1 ? (
         <div className="flex flex-col gap-1">
           <Label htmlFor="pg-line">Line</Label>
@@ -108,7 +109,7 @@ export function PointsPanel({
       ) : (
         <p className="text-xs text-muted-foreground">{name(0)}</p>
       )}
-      <div className="max-h-96 overflow-auto border" role="region" aria-label="Points of the selected line" tabIndex={0} onMouseLeave={() => onHover(null)}>
+      <div className="max-h-[28rem] overflow-auto border" role="region" aria-label="Points of the selected line" tabIndex={0} onMouseLeave={() => onHover(null)}>
         <table className="w-full text-xs">
           <thead className="sticky top-0 z-10 bg-muted text-left">
             <tr>

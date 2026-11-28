@@ -1,6 +1,6 @@
 # polytini demo site
 
-The page at https://duoquote.github.io/polytini/. It runs polytini in the browser: a playground with a map, the strict mode and precision examples, the formats, the integrations and a small benchmark.
+The page at https://duoquote.github.io/polytini/. It runs polytini in the browser: a playground with a map, how to install and use it, and a small benchmark. [REDESIGN.md](REDESIGN.md) says why it is laid out the way it is.
 
 It's Vite, React and shadcn/ui (Radix), set up with `bunx --bun shadcn@latest init --preset biyODCyK9 --base radix --template vite --pointer`. It has its own `package.json` and `bun.lock`, and none of it ships in the npm or JSR package.
 

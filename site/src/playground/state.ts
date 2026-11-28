@@ -6,8 +6,8 @@ import { emptyCollection, type Collection } from "./model"
 
 export type Origin = "input" | "map" | "tool" | "table" | "history"
 
-/** Which tool made the preview: the Compact tab, the Fix tab, or another reading of the input. */
-export type PreviewSource = "compact" | "fix" | "reading"
+/** Which tool made the preview. */
+export type PreviewSource = "simplify" | "fix"
 
 export type Pending = { source: PreviewSource; label: string; result: Collection }
 
