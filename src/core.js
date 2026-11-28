@@ -53,9 +53,13 @@ const pow = (p) => (typeof p == 'number' ? POW[p] : 0) || bad('precision');
 
 // Scaled values below this fit the 32-bit math of the fast loops, deltas and
 // zigzag included. It covers every valid coordinate up to precision 6.
-// 2 ** 29, written out: esbuild keeps an unused `2 ** 29` in bundles that
-// never encode, and drops an unused number.
-export const LIMIT = 536870912;
+// 2 ** 29 - 1, written out: esbuild keeps an unused `2 ** 29` in bundles
+// that never encode, and drops an unused number. Not 2 ** 29: a value just
+// under it rounds to 2^29, and a delta from -2^29 to 2^29 is 2^30, whose
+// zigzag value 2^31 overflows (0.1.10 and earlier wrote "undefined" or "?"
+// for it). Below 2^29 - 1, values round to at most 2^29 - 1 and the zigzag
+// stays under 2^31.
+export const LIMIT = 536870911;
 
 // Rounding in the fast encode loops (here, fast.js and text.js):
 // (x < 0 ? x - 0.49999999999999994 : x + 0.49999999999999994) | 0. Adding the

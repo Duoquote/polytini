@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.1.11
+
+Bug fixes in the encoders, for deltas of 2^30 units or more between two points. That's far beyond real map data: 2^30 units is 10,737 degrees at precision 5 and 1,073 degrees at precision 6, and two coordinates on Earth are never more than 360 degrees apart. For every other input the strings, numbers and errors are the same as in 0.1.10.
+
+- A delta of exactly +2^30 units came out wrong. The fast encode loops took scaled values below 2^29, but a value just under that rounds to 2^29, so a point at -2^29 followed by one at +2^29 is a delta of 2^30. Its zigzag value, 2^31, doesn't fit in the loops' 32-bit math. The core's string loop wrote `undefined` in its place and the `Buffer` and `TextDecoder` loops wrote `?`: `encode([[-536870911.75, 0], [536870911.75, 0]], 0)` gave `~~~~~^?undefined?` or `~~~~~^???` instead of `~~~~~^?______A?`. The loops stop at 2^29 - 1 now, and the values in between take the exact path, so the output matches `test/reference.js`.
+- That bug was in every version from 0.1.0 to 0.1.10. It affected `encode`, `encodeFlat` and `fromGeoJSON` on every entry, `/stream` since it was added in 0.1.7 (and so the CLI's `encode`), `/flexible`, and the integrations that encode (`/google`, `/turf`, `/leaflet`). In `/wasm` it only hit lines that went through the JS core: short lines on runtimes without JS String Builtins, and `encodeMany` when one of its lines was out of the module's range. The WASM loops themselves were right. `/lite` and `/openlayers` weren't affected, because their range checks already stopped before 2^29.
+- `/wasm` on runtimes with JS String Builtins (Node 22.19 and later, Chrome, Deno) could throw a `RuntimeError` from `encode` or `encodeFlat` for a line with deltas of 2^29 units or more. Those take 7 characters per value, and that module made room for 6, so when an earlier call had left a buffer between the two sizes it wrote past the end. This was in 0.1.5 to 0.1.10.
+
+`test/boundary.test.js` encodes deltas of ±(2^30 - 1), ±2^30, ±(2^30 + 1), ±(2^31 - 1) and ±2^31 units at precisions 0, 5, 6 and 7 on every entry, `/stream`, `/flexible`, `/lite` and the integrations, reached through exact values and values that round to them, and compares with `test/reference.js`. It decodes the same strings too; the decoders had no such bug. A differential run against 0.1.10 on 20,000 random lines per runtime (about 915,000 calls each on Node 24, Node 25, Bun and Deno, with many values near 2^29) gave different output in 13,049 calls, all of them lines with a +2^30 delta, and every new string matched the reference.
+
+The speed is the same. The only change in the hot loops is the number they compare against. Time per call against 0.1.10, with 95% intervals, from paired runs: `bench/ab.js` on the main entry (`--consume full`, 10 rounds, high priority, pinned to 4 cores), and Chrome 156 through the research repo's harness with every string read:
+
+| `encode` | Node 24 | Bun 1.4.3 | Deno 2.5 | Chrome 156 |
+|---|--:|--:|--:|--:|
+| 10 points | 0.998 (0.967 to 1.029) | 1.014 (0.984 to 1.044) | 1.019 (1.001 to 1.037) | 1.003 (0.984 to 1.022) |
+| 100 points | 0.998 (0.993 to 1.003) | 1.013 (1.000 to 1.026) | 1.003 (0.994 to 1.013) | 0.999 (0.990 to 1.009) |
+| 10,000 points | 1.004 (0.999 to 1.009) | 1.004 (0.986 to 1.022) | 0.999 (0.990 to 1.008) | 0.999 (0.994 to 1.004) |
+| real-world lines | 0.994 (0.982 to 1.007) | 1.011 (0.991 to 1.031) | 0.993 (0.988 to 0.998) | 1.007 (0.976 to 1.039) |
+
+0.1.10 against itself first was 0.982 to 1.015 on Node 24, 0.995 to 1.000 on Deno and 1.000 to 1.010 in Chrome. Bun's first run against itself was disturbed (60 to 78% spread), so I ran Bun again with 16 rounds, twice: 0.990 to 0.999 against itself, 0.998 to 1.011 against the fix, every interval including 1.00. Deno at 10 points was at the edge of its noise, and a 16-round rerun gave 1.011 (0.997 to 1.025), with the real-world lines at 0.982 (0.966 to 0.999).
+
+Sizes: gzipped, the default entry's `import { encode }` is 2 bytes smaller (1,489), `/flexible` and `/stream` are 2 and 4 bytes bigger (2,112 and 3,725), and `/stream`'s decoder alone is 9 bytes smaller (1,772), since it shares the core's `LIMIT` now. The WASM module is the same size.
+
 ## 0.1.10
 
 Faster encoding on every entry and runtime, and faster `decodeLatLng` on Bun, Node 22 and Deno, the browser entry's encoder on lines of 100 points and more, and `/wasm` on Bun and for batches of short lines. Every string, number and error is the same as in 0.1.9.
