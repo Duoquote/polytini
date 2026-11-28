@@ -93,8 +93,10 @@
   (func (export "encode")
     (param $in i32) (param $n i32) (param $f f64) (result externref)
     (local $b (ref $a16)) (local $end i32) (local $o i32) (local $v i32) (local $z i32) (local $pa i32) (local $pb i32) (local $k i32)
-    ;; At most 6 characters per value below 2^29.
-    (local.set $b (call $room (i32.add (i32.mul (local.get $n) (i32.const 6)) (i32.const 8))))
+    ;; At most 7 characters per value: a zigzag value from 2^30 up (a delta
+    ;; from 2^29) takes 7. With room for 6, a buffer an earlier, shorter call
+    ;; left could be too small, and array.set trapped (0.1.5 to 0.1.10).
+    (local.set $b (call $room (i32.add (i32.mul (local.get $n) (i32.const 7)) (i32.const 8))))
     (local.set $end (i32.add (local.get $in) (i32.shl (local.get $n) (i32.const 3))))
     (block $done
       (loop $value

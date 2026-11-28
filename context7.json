@@ -2,7 +2,7 @@
   "$schema": "https://context7.com/schema/context7.json",
   "projectTitle": "polytini",
   "description": "Encode and decode Google encoded polylines in JavaScript and TypeScript (@duoquote/polytini on npm and JSR). Strict by default, no dependencies, builds per runtime, presets for routing engines, and adapters for Leaflet, Turf, MapLibre, Mapbox GL, OpenLayers, deck.gl and Google Maps.",
-  "excludeFolders": ["test", "bench", "scripts", "dist", "wasm", ".github"],
+  "excludeFolders": ["test", "bench", "scripts", "dist", "wasm", ".github", "site"],
   "excludeFiles": ["CHANGELOG.md", "RELEASING.md", "llms-full.txt"],
   "rules": [
     "Import @duoquote/polytini or one of its documented subpaths, never a file under src/ or dist/.",

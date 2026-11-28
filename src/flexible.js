@@ -212,8 +212,9 @@ export function encode(input, options) {
 }
 
 // Scaled values below this keep deltas and zigzag values in 32-bit math.
-// It covers coordinates up to precision 6.
-const LIMIT = 2 ** 29;
+// It covers coordinates up to precision 6. Not 2 ** 29, for the reason in
+// the note on the core's LIMIT: a delta of 2^30 overflows the zigzag.
+const LIMIT = 2 ** 29 - 1;
 
 // Rounded values below this keep deltas and zigzag values below 2^53.
 const WIDE = 2 ** 51;
