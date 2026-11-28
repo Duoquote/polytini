@@ -9,14 +9,12 @@
 // per-character code of slowDecode for everything else (a point split
 // between chunks, other dimensions, bad characters, huge values).
 /* @ts-self-types="../types/stream.d.ts" */
-import { opts, st, chars } from './core.js';
+import { opts, st, chars, LIMIT } from './core.js';
 import { PolylineError, fail, issue } from './error.js';
 import { Lines, toText, flushText } from './lines.js';
 
 export { PolylineError };
 
-// Scaled values below this fit 32-bit math, deltas and zigzag included.
-const LIMIT = 2 ** 29;
 // Encoded characters for every zigzag value below 1024, like the core's.
 const CHARS = /* @__PURE__ */ Array.from({ length: 1024 }, (_, z) => chars(z));
 
