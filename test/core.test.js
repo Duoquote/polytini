@@ -315,8 +315,10 @@ for (const { name, api } of all) {
       const rand = rng(n), line = [];
       for (let i = 0; i < n; i++) line.push([q(rand() * 180 - 90, 5), q(rand() * 360 - 180, 5)]);
       const s = ref.encode(line, 5);
+      const want = ref.decode(s, 5);
       eq(api.encode(line), s, `encode ${n}`);
-      eq(api.decode(s), ref.decode(s, 5), `decode ${n}`);
+      eq(api.decode(s), want, `decode ${n}`);
+      eq(api.decodeFlat(s), want.flat(), `decodeFlat ${n}`);
     }
   });
 }

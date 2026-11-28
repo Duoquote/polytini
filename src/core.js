@@ -221,16 +221,17 @@ export function decodeLoop(str, f, sw) {
   return out;
 }
 
+// Reused Float64Array scratch for flatLoop, up to 1 MB (131,072 floats), so
+// flatLoop skips the first charCodeAt counting pass and copies out with slice.
+// Pure, so decode-only bundles drop it.
+let fbuf = /* @__PURE__ */ new Float64Array(1024);
+
 // The same parameters, the same locals in the same order as decodeLoop, and
-// no names from outside, so esbuild and terser both name the two loops
-// alike and gzip finds the second one in the first.
+// no names from outside inside the loop, so esbuild and terser name the two
+// loops alike and gzip finds the second one in the first.
 export function flatLoop(str, f, sw) {
-  const len = str.length;
-  let out, i = 0, n = 0, lat = 0, lng = 0, bad = 0, c, v, s, a = +sw;
-  // Every value ends with exactly one character below code 95.
-  for (; i < len; i++) n += (str.charCodeAt(i) - 95) >>> 31;
-  out = new Float64Array(n & ~1);
-  i = n = 0;
+  const len = str.length, out = len + 2 <= fbuf.length ? fbuf : len + 2 <= 131072 ? (fbuf = new Float64Array(len + 2)) : new Float64Array(len + 2);
+  let i = 0, n = 0, lat = 0, lng = 0, bad = 0, c, v, s, a = +sw;
   while (i < len) {
     c = str.charCodeAt(i++) - 63;
     bad |= c;
@@ -254,7 +255,7 @@ export function flatLoop(str, f, sw) {
     out[n + 1 - a] = lng / f;
     n += 2;
   }
-  return bad & ~63 || i != len ? null : out;
+  return bad & ~63 || i != len ? null : out.slice(0, n);
 }
 
 // Encoded characters for every zigzag value below 1024, so one or two
