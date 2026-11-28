@@ -296,8 +296,10 @@ function encodeLoop(src, f, a, flat) {
         y = pt[1 - a];
       }
       // Anything but numbers goes the slow way, which coerces numeric
-      // strings and rejects null. The range check is also false for NaN.
-      if (typeof x != 'number' || typeof y != 'number' || !((x *= f) < LIMIT && x > -LIMIT && (y *= f) < LIMIT && y > -LIMIT)) return null;
+      // strings and rejects null. The squared-norm check is false for NaN,
+      // Infinity, and anything with |x| or |y| >= 2^29 - 1 (sqrt(2.88e17) < 2^29 - 1),
+      // while collapsing 4 comparisons and 4 branches into 1.
+      if (typeof x != 'number' || typeof y != 'number' || !((x *= f) * x + (y *= f) * y < 2.88e17)) return null;
       // Round half away from zero, exactly (see the note after LIMIT).
       p = (x < 0 ? x - 0.49999999999999994 : x + 0.49999999999999994) | 0;
       q = (y < 0 ? y - 0.49999999999999994 : y + 0.49999999999999994) | 0;

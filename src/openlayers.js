@@ -39,7 +39,7 @@
 //   exactly what ol gives, odd results included: a NaN for a missing value,
 //   and 32-bit wrap-around for very large values.
 /* @ts-self-types="../types/openlayers.jsr.d.ts" */
-import { chars, LIMIT } from './core.js';
+import { chars } from './core.js';
 
 const STRIDE = { XY: 2, XYZ: 3, XYM: 3, XYZM: 4 };
 
@@ -101,7 +101,7 @@ function encodeFlat(flat, stride, f) {
       v = v < 0 ? Math.ceil(v - 0.5) : Math.round(v);
       z = v - last[d];
       last[d] = v;
-      if (!(z < LIMIT && z > -LIMIT)) return null;
+      if (!(z * z < 2.88e17)) return null;
       z = (z << 1) ^ (z >> 31);
       s += z < 1024 ? CHARS[z] : chars(z);
     }
