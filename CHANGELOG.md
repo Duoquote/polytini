@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.1.13
+
+Two more formats, each with its own import, and every format can now be imported on its own without the others' code. Nothing changes for the Google format: the same strings, numbers and errors as in 0.1.12.
+
+- `@duoquote/polytini/esri`: Esri's compressed geometry, the `compressedGeometry` strings of ArcGIS network analysis results such as route directions. Both forms: the classic one (`+1m91-6fkfr...`) and the newer one with z- and m-values (`+0+1+2+...|+...`). `decode` returns an Esri JSON polyline with one path, `{ factor, hasZ, hasM, zFactor, mFactor, paths }`, which `Polyline.fromJSON` in the ArcGIS Maps SDK takes as is, and `encode(decode(s))` gives `s` back. Without a factor, `encode` picks the one ArcGIS services pick, the largest that keeps every value within 32 bits. Coordinates are whatever the service's spatial reference has; nothing is reprojected.
+- `@duoquote/polytini/bing`: Bing Maps point compression, the format of the Elevations API's `points` and the Geodata API's polygon rings. `decode`, `decodeFlat`, `encode` and `encodeFlat`, `[lat, lng]` at precision 5. Bing Maps for Enterprise is being retired (enterprise accounts until June 30, 2028), so this is mostly for data you already have. Where Microsoft's JavaScript sample and its own steps disagree, polytini follows the steps: a repeated point is written as `A`, where the sample writes nothing and the point disappears.
+- Both are strict by default, with `PolylineError` codes and indexes, and take `{ strict: false, onIssue }` on decode like the other decoders.
+- Detection is opt-in for both. Plain `/detect` still suggests only Google and Flexible readings, so its bundle doesn't carry the new decoders: 4,242 bytes gzipped, 126 more than in 0.1.12 for the new `formats` option. `@duoquote/polytini/detect/esri` and `/detect/bing` are the readers, passed as `detect(str, { formats: [esri, bing] })`, and `@duoquote/polytini/detect/all` is `detect` and `decodeAuto` with both on: 6,299 bytes. An Esri string starts with a sign, which no other format can, and Bing strings are told from Google's by their points. On the inputs of `scripts/detect-accuracy.js`, which now runs through `/detect/all`, every Google and Flexible row is the same as before and the same as with plain `/detect`, with and without the land mask, and the new rows are 99.9 to 100% (docs/api.md).
+- The CLI takes `-e flexible`, `-e esri`, `-e bing` and, for decode, `-e auto`, which runs `/detect/all` on each line. `-f esri` and so on work too, because none of the encoding names is an output format. Each encoding loads when `-e` asks for it, so Google's format starts as before. The median of 21 runs on Node 25, in four interleaved rounds under the benchmark lock: `polytini decode` 56.5 to 57.6 ms (0.1.12: 56.5 to 59.0), `-e flexible`, `-e esri` and `-e bing` 57.6 to 60.3 ms, and `-e auto` 63.7 to 66.4 ms. Loading everything up front, which I tried first, made plain `decode` 62 to 64 ms. What the command loads for Google's format is 7,917 bytes gzipped (6,967 in 0.1.12; the rest is the `-e` handling), and 15,688 with every encoding.
+- `/flexible`: its decode table was built by a loop at the top of the module, which esbuild, Rollup and webpack all kept in bundles that only encode. It's a pure call now, and `import { encode }` from `/flexible` is 1,207 bytes gzipped instead of 1,263. `import { decode }` is 14 bytes bigger (1,164).
+
+The sources and tests:
+
+- Esri documents the format only through decoders: the C# sample in the ArcGIS Server SOAP reference, and the decoder in the ArcGIS Maps SDK for JavaScript, which reads the newer form. The tests use 36 strings from three responses of Esri's public sample server (WGS84, Web Mercator and with m-values), each vertex checked against the route geometry in the same response, and each one encoded back to itself. `/esri` gives the same numbers as the ArcGIS SDK's decoder on them (checked outside the repo, since it's under Esri's license) and as `@esri/arcgis-rest-routing` on them and on 3000 random strings.
+- For Bing, every example in Microsoft's documentation, every step of the worked example included, and agreement with Microsoft's own JavaScript encoder and C# decoder and with `bing-point-encoder` on 2000 random lines each way.
+- Both against their own BigInt versions of the format on random lines, round trips, the ends of the range, every error code with its index, and `onIssue`'s first issue against the strict error on 3000 broken strings each. Both files are at 100% of lines and branches.
+
+Speed, million points per second, the median of 5 rounds of 1 second, from `bench/formats.js` on the benchmark repo's tracks and real-world lines. The other libraries have no encoders, except for Bing:
+
+| Esri, 1,000 points / real-world lines | Node 25 | Bun 1.4.3 | Deno 2.5.4 |
+|---|--:|--:|--:|
+| decode, polytini | 38.0 / 29.9 | 66.5 / 42.4 | 38.2 / 30.6 |
+| decode, ArcGIS Maps SDK 4.30 | 10.7 / 8.44 | 11.6 / 8.38 | 9.87 / 7.52 |
+| decode, @esri/arcgis-rest-routing 5.0.0 | 11.0 / 8.73 | 11.9 / 8.67 | 10.0 / 7.41 |
+| encode, polytini | 23.7 / 17.1 | 33.4 / 17.3 | 22.9 / 16.5 |
+
+| Bing, 1,000 points / real-world lines | Node 25 | Bun 1.4.3 | Deno 2.5.4 |
+|---|--:|--:|--:|
+| decode, polytini | 29.1 / 20.6 | 36.3 / 23.6 | 29.0 / 21.4 |
+| decode, bing-point-encoder 1.0.0 | 9.57 / 8.23 | 8.52 / 5.72 | 8.69 / 7.43 |
+| encode, polytini | 56.4 / 33.0 | 50.8 / 30.3 | 54.4 / 36.1 |
+| encode, bing-point-encoder 1.0.0 | 18.4 / 12.0 | 16.5 / 10.6 | 18.8 / 11.8 |
+| encode, Microsoft's sample | 18.6 / 11.8 | 17.6 / 10.6 | 18.8 / 12.1 |
+
+So decoding is 2.5 to 6 times as fast as the others, and Bing encoding about 3 times. The two Esri decoders split the string with a regular expression and read each value with `parseInt(s, 32)`. Esri's strings are longer: on the real-world lines, at the factor ArcGIS picks (a median of 54 million for those degrees), it's 8.3 characters per point against Bing's 2.9, which is most of the difference between the two encoders. Each library ran in its own process, 5 rounds interleaved, but it's not a paired comparison, so only the big gaps mean something. The ArcGIS SDK row came from a copy of the benchmark outside the repo.
+
+Sizes, gzipped, from `scripts/size.js` (esbuild). Rollup and webpack come within 45 bytes of it; docs/api.md has all three:
+
+| Import | decode | encode | both | whole entry |
+|---|--:|--:|--:|--:|
+| `/flexible` | 1,166 B | 1,208 B | 1,978 B | 2,116 B |
+| `/esri` | 1,765 B | 1,047 B | 2,504 B | 2,535 B |
+| `/bing` | 915 B | 969 B | 1,522 B | 1,555 B |
+
+`scripts/size.js` checks each of these against a budget now, so a change that pulls one format's code into another's import fails CI.
+
 ## 0.1.12
 
 Faster `encode` on every entry and runtime, faster `decodeFlat` in browsers and on `/web`, a faster `/wasm` (`encode` takes 0.42 to 0.85 of the time from 100 points up), and a `/detect/land` that's 354 bytes smaller. Every string, number and error is the same as in 0.1.11.

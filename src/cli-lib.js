@@ -26,7 +26,7 @@ export async function load(encoding) {
 const codec = (e) => codecs[e] ?? die(`call load('${e}') before run() with -e ${e}`);
 
 // Kept in sync with package.json and jsr.json by test/cli.test.js.
-export const VERSION = '0.1.12';
+export const VERSION = '0.1.13';
 
 const HELP = `polytini ${VERSION}: encode and decode encoded polylines
 

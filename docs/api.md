@@ -207,9 +207,124 @@ Most of the first row is the `throw` itself. In `encode`, the check for NaN, Inf
 - `decode` doesn't check that it got a string: `decode(123)` returns `[]`.
 
 Without a bundler, `dist/polytini-lite.iife.js` sets the same global `polytini`, with just `decode` and `encode`.
+## Other formats
+
+Besides Google's, polytini reads and writes three other encodings, each from its own import. None of them imports the Google-format code: a bundle with one of them gets that format and `PolylineError`, and nothing else ([below](#one-format-per-import)).
+
+| Import | Format | Who uses it |
+|---|---|---|
+| `@duoquote/polytini` (and `/lite`) | Google encoded polyline | Google Maps, OSRM, Valhalla, GraphHopper, Mapbox, Strava |
+| `@duoquote/polytini/flexible` | HERE Flexible Polyline | HERE Routing API v8 |
+| `@duoquote/polytini/esri` | Esri compressed geometry | ArcGIS Server network analysis results, like route directions |
+| `@duoquote/polytini/bing` | Bing Maps point compression | Bing Maps Elevations API input, Geodata API polygon rings |
+
+Each one is strict by default and takes `{ strict: false, onIssue }` on decode, with the same meaning as above. `/detect/all` tells all four apart (plain `/detect` only Google and Flexible, [below](#esri-and-bing-are-opt-in)), and the CLI reads and writes them with `-e` ([cli.md](cli.md#other-encodings)). Decoding Esri and Bing strings measured 2.5 to 6 times as fast as the other JavaScript decoders, and encoding Bing about 3 times (numbers in the [0.1.13 changelog](../CHANGELOG.md#0113)).
+
+### HERE Flexible Polyline
+
+A header with the precision and an optional third dimension, then the points. The API is the one `@here/flexpolyline` has, so it's a drop-in: [integrations.md](integrations.md#here-flexible-polyline).
+
+### Esri compressed geometry
+
+```js
+import { decode, encode, header } from '@duoquote/polytini/esri';
+
+// A route direction from Esri's San Diego sample server, in WGS84.
+const line = decode('+hf6de-1vvvvta+hs1url+mmo-5ie+2rk-be+1jh+5n+sk+183');
+// { factor: 18323886, hasZ: false, hasM: false, paths: [[[-117.195859109798, 32.73595158799831], ...]] }
+encode(line);                                    // the same string again
+encode([[-117.2, 32.7], [-117.19, 32.71]]);      // the factor ArcGIS would pick
+encode(points, { factor: 1e6, hasM: true });     // [x, y, m] points
+header('+0+1+2+hf6de-1vvvvta+hs1url+0+0|+1vvvvvv+0+0'); // { factor: 18323886, hasZ: false, hasM: true, mFactor: 2147483647 }
+```
+
+This is the `compressedGeometry` that ArcGIS Server's network analysis services put on each route direction, and on other results where bandwidth matters. Esri documents it through decoder samples, not a spec: the C# one in the ArcGIS Server SOAP API reference (`CompactStreetDirection`), and the one in the ArcGIS Maps SDK for JavaScript (`esri/rest/support/DirectionsFeature` in 4.30), which also reads the newer form with z- and m-values. polytini follows the two of them.
+
+- Every value is a sign and base-32 digits, `0` to `9` and `a` to `v`, most significant first. `+1lmo` is 55000.
+- The classic form is the factor, then x and y of each point as deltas from the point before. A coordinate is the running sum divided by the factor.
+- The newer form, from ArcGIS 9.3 on, starts with `+0`, then the version (`+1`), flags (1 for z-values, 2 for m-values) and the factor. With flags, a `|` ends the xy part, and the z part and then the m part follow, each after its own `|`, as a factor and one delta per point.
+
+`decode` returns an Esri JSON polyline with one path, which is what the ArcGIS SDK makes of these strings too, so `Polyline.fromJSON({ ...decode(s), spatialReference })` works as is. It also has the factors, so `encode(decode(s))` gives `s` back. Points are `[x, y]`, with z and then m after them when the string has them. In WGS84 that's `[lng, lat]`; in a projected spatial reference it's meters or feet. Nothing is reprojected: the `spatialReference` of the service's response says what the numbers are.
+
+Without a factor, `encode` picks the one ArcGIS services pick: the largest whole number that keeps every value within 32 bits, `floor((2^31 - 1) / max |value|)`. That's 18323886 for San Diego in degrees and 164 in Web Mercator meters, and it matched the xy factor of all 36 strings in the sample server's responses. For the m-values it matched 8 of 12: the decoded m-values are a little smaller than the ones the service rounded, so the factor comes out one higher. To get a string back exactly, pass what `decode` returned, factors included.
+
+The errors, as `PolylineError` codes:
+
+- `char`: a character outside the format, or a sign without digits (index of that character)
+- `truncated`: the string ends inside the header, after a sign or inside a point, a z or m part is missing, or the parts have different numbers of points (index of the end of the shorter part)
+- `version`: a newer-form version other than 1, flags other than 0 to 3, or a factor of 0 or less
+- `overflow`: a value or a running sum of 2^53 or more
+- `input`, `option` and `coordinate`, as in the main entry
+
+With `strict: false` it skips invalid characters and values without digits, drops a point without its y, and cuts parts of different lengths to the shortest. The header and the part separators always throw, since nothing after them reads right without them.
+
+Some limits:
+
+- One path per string, because that's all the format holds. `encode` refuses a polyline with more than one.
+- Digits are lowercase. Esri's C# sample refuses uppercase too, but decoders built on `parseInt(s, 32)` take it; polytini throws `char`.
+- Values past 32 bits decode exactly up to 2^53. Esri's C# sample keeps them in an `int` and would wrap. The factor `encode` picks keeps every value inside 32 bits, so its strings work there.
+- Rounding is half away from zero, like every other encoder here.
+
+### Bing Maps point compression
+
+```js
+import { decode, encode, decodeFlat, encodeFlat } from '@duoquote/polytini/bing';
+
+decode('vx1vilihnM6hR7mEl2Q');
+// [[35.89431, -110.72522], [35.89393, -110.72578], [35.89374, -110.72606], [35.89337, -110.72662]]
+encode([[35.894309002906084, -110.72522000409663], [35.893930979073048, -110.72577999904752]]); // 'vx1vilihnM6hR'
+decodeFlat(str);  // one Float64Array [lat0, lng0, lat1, lng1, ...]
+```
+
+This is the format of the Bing Maps Elevations API's `points` parameter and of the polygon rings in the Geodata API's `Shape` (the version, a comma, then the ring). Microsoft documents it in "Point Compression Algorithm" in the Bing Maps REST Services docs, with a JavaScript encoder, and the Geodata API page has a C# decoder.
+
+Bing Maps for Enterprise is being retired. Free accounts lost the Elevations and Geodata APIs already, and enterprise accounts have them until June 30, 2028, with Azure Maps as the replacement. I didn't find an Azure Maps API that uses this format, so `/bing` is mostly for data and code you already have.
+
+- Latitude and longitude times 100000, rounded, as deltas from the point before. The precision is always 5.
+- Each delta is zigzag encoded (`2v` or `-2v - 1`), and the two become one number: `(lat + lng) * (lat + lng + 1) / 2 + lat`, the Cantor pairing.
+- That number is written 5 bits per character, low bits first, with the 32 bit set on every character but the last, in its own alphabet: `A` to `Z`, `a` to `z`, `0` to `9`, `_` and `-`.
+
+So a point is one value, where Google's format has two. Microsoft's text and its JavaScript sample differ in three places, and polytini follows the text:
+
+- A point equal to the one before it is the value 0. Step 7 writes it as `A`; the sample loops `while (index > 0)` and writes nothing, so the point disappears. `bing-point-encoder` on npm does the same.
+- The sample rounds with `Math.round`, which rounds -0.5 up to 0. polytini rounds half away from zero, like its other encoders. Only an exact tie at the 5th decimal can differ.
+- Step 3 adds or subtracts 360 degrees from a longitude step longer than 180. Neither sample does it and no decoder undoes it, so polytini doesn't either: a line comes back with the longitudes it went in with.
+
+Decoding divides by 100000, where Microsoft's C# multiplies by 0.00001, so 35.89431 comes back as exactly 35.89431 and not 35.894310000000004.
+
+The pairing grows with the square of the step. Every step on Earth stays below 2^53, the limit for exact Number math (a jump from one corner of the map to the other is 2^52.4), but coordinates past about 335 degrees don't, and `encode` throws `overflow` for them. Decode throws `char`, `truncated` and `overflow` like the Google-format decoders; there's no cut-off point, since a point is one value.
+
+### One format per import
+
+Each format is its own module, and the only code they share is `PolylineError`, under 200 bytes gzipped. I checked what a bundle of one import gets with esbuild, Rollup (node-resolve and terser) and webpack 5 in production mode, gzipped:
+
+| Import | esbuild | Rollup | webpack |
+|---|--:|--:|--:|
+| main entry, `import { decode }` | 1113 B | 1069 B | 1087 B |
+| main entry, `import { encode }` | 1483 B | 1483 B | 1538 B |
+| main entry, `import { decode, encode }` | 2000 B | 1983 B | 2067 B |
+| `/lite`, `import { decode }` | 295 B | 298 B | 296 B |
+| `/lite`, `import { encode }` | 349 B | 352 B | 349 B |
+| `/lite`, `import { decode, encode }` | 503 B | 512 B | 509 B |
+| `/flexible`, `import { decode }` | 1164 B | 1146 B | 1143 B |
+| `/flexible`, `import { encode }` | 1207 B | 1193 B | 1189 B |
+| `/flexible`, `import { decode, encode }` | 1971 B | 1980 B | 1977 B |
+| `/esri`, `import { decode }` | 1763 B | 1763 B | 1760 B |
+| `/esri`, `import { encode }` | 1046 B | 1037 B | 1022 B |
+| `/esri`, `import { decode, encode }` | 2497 B | 2492 B | 2476 B |
+| `/bing`, `import { decode }` | 913 B | 868 B | 892 B |
+| `/bing`, `import { encode }` | 969 B | 955 B | 948 B |
+| `/bing`, `import { decode, encode }` | 1515 B | 1479 B | 1497 B |
+
+None of them has any other format's code in it. (The esbuild column keeps the imports in a global here, so it's a few bytes off `scripts/size.js`.) `node scripts/size.js` checks the decode, encode and both rows of each format against a budget in CI.
+
+One leak turned up: `/flexible` built its decode table with a loop at the top of the module, which every bundler kept in encode-only bundles. It's a pure function call now, and `import { encode }` from `/flexible` went from 1263 to 1207 bytes with esbuild, 1246 to 1193 with Rollup and 1243 to 1189 with webpack. `import { decode }` grew by 14 bytes, the function around the loop.
+
+A separate `/polyline` import for the Google format alone wouldn't save anything: `import { decode }` from the main entry is already only the Google decoder and `PolylineError`. `/lite` is the small one.
+
 ## Detecting the encoding
 
-A Google-format string doesn't say which precision it was written at, which coordinate comes first or how many values a point has. `@duoquote/polytini/detect` works it out from the numbers:
+A Google-format string doesn't say which precision it was written at, which coordinate comes first or how many values a point has. `@duoquote/polytini/detect` works it out from the numbers, and tells HERE's Flexible Polyline apart from it. `@duoquote/polytini/detect/all` also tells Esri's and Bing's formats apart ([below](#esri-and-bing-are-opt-in)):
 
 ```js
 import { detect, decodeAuto } from '@duoquote/polytini/detect';
@@ -225,18 +340,39 @@ const { coordinates, precision, issues } = decodeAuto(geometry); // coordinates:
 
 The runner-up there is the same precision read longitude first, at 0.25: swapped, Berlin is at 13.4 N, 52.5 E, a plausible place too. That one sits in the Gulf of Aden, so with the land mask below the first reading gets 0.98.
 
-`detect(str, options?)` returns every reading it tried, best first. It tries precision 5, 6, 7, 4 and 8, latitude first and longitude first, two values per point and three (elevation in centimeters, the way GraphHopper and openrouteservice write it), and HERE's Flexible Polyline when the string starts with a valid header. That's 20 Google readings, plus Flexible. Each one has:
+`detect(str, options?)` returns every reading it tried, best first. It tries precision 5, 6, 7, 4 and 8, latitude first and longitude first, two values per point and three (elevation in centimeters, the way GraphHopper and openrouteservice write it), and HERE's Flexible Polyline when the string starts with a valid header. That's 20 Google readings, plus Flexible. With the Esri and Bing readers, also Esri's compressed geometry when the string starts with `+` or `-` and a valid header, and Bing Maps point compression when it has only Bing's characters, one reading each. Each one has:
 
-- `format`, `precision`, `order`, `dimensions`, and `zFactor` (100) for three values per point. For Flexible they come from the header, with `thirdDim` and `thirdDimPrecision`.
+- `format` (`'google'`, `'flexible'`, `'esri'` or `'bing'`), `precision`, `order`, `dimensions`, and `zFactor` (100) for three values per point. For Flexible they come from the header, with `thirdDim` and `thirdDimPrecision`. Esri has `factor`, `hasZ` and `hasM` from its header instead, and a `precision` of `null`. Bing is always precision 5.
 - `confidence`: the reading's probability among all of them, from 0 to 1. They add up to 1.
 - `valid` and `issue`: whether strict mode decodes the string this way, and if not, the `PolylineError` it throws. The issue's index is how far strict decoding got.
 - `reasons`: what counted against it, like `'100% of points out of range'` or `'cut off with 3 values per point'`.
 - `presets`: the presets with that precision and number of values, like `['osrm6', 'valhalla', 'stadia', 'mapbox6']`. A preset's `order` is about the tuples it gives back, not the string, so it says nothing about `order` here.
-- `options`: pass them to `decode` or `decodeFlat` to get `[lat, lng]` points for this reading, whichever order the string has.
+- `options`: pass them to `decode` or `decodeFlat` to get `[lat, lng]` points for this reading, whichever order the string has. Empty for the other formats, whose own `decode` needs none.
 
 `decodeAuto(str, options?)` runs `detect`, decodes the string leniently with the best reading, and returns that reading with `coordinates`, the `issues` that `onIssue` reported (empty for a valid string) and all the `candidates`.
 
-Options, all optional: `precisions`, `orders` and `dimensions` (arrays of what to try), `flexible: false` to skip Flexible, `isLand` (below) and `sample`.
+`decodeAuto` gives Esri's points as `[x, y]`, the way `/esri` does, since they may not be degrees.
+
+Options, all optional: `precisions`, `orders` and `dimensions` (arrays of what to try), `flexible: false` to skip Flexible, `formats` (the readers of the other formats, below), `isLand` (below) and `sample`.
+
+### Esri and Bing are opt-in
+
+Plain `/detect` doesn't suggest Esri or Bing readings: it only knows Google's format and Flexible, so a bundle of it doesn't carry their decoders. Pass their readers to add them, or import `/detect/all`, which has both:
+
+```js
+import { detect } from '@duoquote/polytini/detect';
+import { esri } from '@duoquote/polytini/detect/esri';
+import { bing } from '@duoquote/polytini/detect/bing';
+
+detect(str, { formats: [esri, bing] });
+
+// The same, with both on by default:
+import { detect, decodeAuto } from '@duoquote/polytini/detect/all';
+detect(str);
+detect(str, { formats: [esri] }); // only Esri
+```
+
+With the readers, the Google and Flexible readings are the same as without them, and they get their confidences from the same softmax, so one more format only adds candidates. Gzipped, `/detect` is 4,242 bytes, the Esri reader 2,072 with `/esri`'s decoder, the Bing reader 1,105 with `/bing`'s, and `/detect/all` 6,299. On the 10,000-point benchmark track `/detect/all` took 1.35 ms on Node 25 where `/detect` took 1.04: a Google string with only letters and `_` is a possible Bing string, so the Bing reader decodes and scores it too.
 
 ### How it scores
 
@@ -249,27 +385,38 @@ Each reading gets a score for how much its points look like real geometry, and t
 - Elevation between -500 and 9000 m, for three values per point.
 - Valid in strict mode: a reading the string is cut off under, while another isn't, loses points. Characters outside the format count against every Google reading, and digits or `-` count for Flexible.
 - A prior: precision 5 is the most common, then 6, then 7, and latitude first is the format's own order.
+- With the Esri reader: Esri's strings start with a sign, which no other format can, so a valid header counts for a lot, and every Google reading loses points for the signs and digits. Its points are scored as geometry only when they're in degree range, since a projected spatial reference has meters.
+- With the Bing reader: Bing's alphabet is Flexible's, and without digits or `-` a Bing string is also valid Google format. So Bing's points decide, scored like the others, with a prior below precision 5 Google, as Bing data is rarer. A digit or `-` counts for Bing, as it does for Flexible.
 - With `isLand`, points at sea.
 
 The string is decoded once, with the core's `decodeFlat` at factor 1. That gives the integers every Google reading shares: a precision only divides them, an order swaps two, and three values per point regroups them. Scoring then looks at up to `sample` points (default 256) spread over the line, so a long line costs one fast decode and a fixed amount of work. On the 10,000-point benchmark track `detect` took 1.1 ms on Node 25 (where `decode` took 0.12 ms), 1.4 ms on Node 24, 0.65 ms on Bun and 1.0 ms on Deno. On the real-world lines it was about 0.3 ms per line, and at 10 points 0.02 to 0.08 ms. `decodeAuto` adds one `decode`.
 
 ### Accuracy
 
-`node scripts/detect-accuracy.js` (and `--land` for the mask below) prints these tables. "Right" means the best reading has the precision, order and number of values the string was written with.
+`node scripts/detect-accuracy.js` (and `--land` for the mask below) prints these tables. "Right" means the best reading has the precision, order and number of values the string was written with. It runs every row through `/detect/all`. The Google and Flexible rows ("either") give the same percentages with plain `/detect` (`--plain`); the Esri and Bing rows need `/detect/all` or the readers, and are 0% without them.
 
-| Input | Lines | Right | With `isLand` |
-|---|--:|--:|--:|
-| Real-world lines, precision 5 | 1000 | 100.0% | 100.0% |
-| The same, re-encoded at precision 6 | 1000 | 99.9% | 99.9% |
-| The same, re-encoded at precision 7 | 1000 | 99.9% | 99.9% |
-| The same, longitude first | 1000 | 0.0% | 0.0% |
-| Test vectors, decode cases with a known precision | 113 | 71.7% | 68.1% |
-| PostGIS fixture: zeros, ties, bounds, one point | 116 | 44.8% | 39.7% |
-| Generated tracks in 12 places, precision 5 | 600 | 100.0% | 91.7% |
-| The same, precision 6 | 600 | 100.0% | 91.7% |
-| The same, longitude first | 600 | 18.5% | 49.0% |
-| GraphHopper's test strings with elevation | 2 | 100.0% | 100.0% |
-| Generated tracks with elevation | 240 | 100.0% | 91.7% |
+| Input | Import | Lines | Right | With `isLand` |
+|---|---|--:|--:|--:|
+| Real-world lines, precision 5 | either | 1000 | 100.0% | 100.0% |
+| The same, re-encoded at precision 6 | either | 1000 | 99.9% | 99.9% |
+| The same, re-encoded at precision 7 | either | 1000 | 99.9% | 99.9% |
+| The same, longitude first | either | 1000 | 0.0% | 0.0% |
+| Test vectors, decode cases with a known precision | either | 113 | 71.7% | 68.1% |
+| PostGIS fixture: zeros, ties, bounds, one point | either | 116 | 44.8% | 39.7% |
+| Generated tracks in 12 places, precision 5 | either | 600 | 100.0% | 91.7% |
+| The same, precision 6 | either | 600 | 100.0% | 91.7% |
+| The same, longitude first | either | 600 | 18.5% | 49.0% |
+| GraphHopper's test strings with elevation | either | 2 | 100.0% | 100.0% |
+| Generated tracks with elevation | either | 240 | 100.0% | 91.7% |
+| Real-world lines, HERE Flexible Polyline | either | 1000 | 100.0% | 100.0% |
+| Real-world lines, Bing point compression | `/detect/all` | 1000 | 99.9% | 99.9% |
+| Generated tracks in 12 places, Bing point compression | `/detect/all` | 600 | 100.0% | 100.0% |
+| Microsoft's Bing examples | `/detect/all` | 3 | 100.0% | 100.0% |
+| Real-world lines, Esri compressed geometry (WGS84) | `/detect/all` | 1000 | 100.0% | 100.0% |
+| Real-world lines, Esri compressed geometry (Web Mercator) | `/detect/all` | 1000 | 100.0% | 100.0% |
+| Esri's sample server responses | `/detect/all` | 36 | 100.0% | 100.0% |
+
+For the other formats "right" only means the format, since each string says its precision or the format has just one. The Google rows didn't change when the Esri and Bing readers were added: the same lines, the same percentages, with and without the mask. The one Bing miss is the real-world file's `NULL` row, which decodes to two points next to 0, 0 and reads as Google just as well.
 
 The real-world lines are the benchmark's 1000 routes, all in Turkey. The generated tracks are polyline-benchmark's GPS-like tracks (1 Hz, walking to highway speed, with stops), made even in meters: 50 tracks of 200 points around each place in the table below. The vectors and the PostGIS cases are edge cases by design: one or two points, zeros, the ends of the range. Many of them are the same line at more than one precision, so no reading gets all of them right.
 
@@ -305,7 +452,7 @@ So the mask isn't in `/detect` itself, and you pick it:
 | 2 degrees | 849 B | 40.7% |
 | 1 degree (`/detect/land`) | 1,713 B | 49.0% |
 
-`/detect` is 4,116 bytes gzipped: the core's decoder, `/flexible`'s decoder, the presets and the scoring. No other entry includes it. `scripts/landmask.js` builds the mask, with `--cell` for the other sizes. Since 0.1.12 the mask is stored as run lengths in printable ASCII, one character for a run under 80 cells, two under 990 and three up to 8,280, instead of decimal numbers with commas: 1,713 bytes gzipped instead of 2,067, and the same answer for every cell.
+`/detect` is 4,242 bytes gzipped: the core's decoder, `/flexible`'s decoder, the presets and the scoring (4,116 in 0.1.12; the 126 more are the `formats` option). `/detect/all` is 6,299, with the decoders of `/esri` and `/bing`. No other entry includes it. `scripts/landmask.js` builds the mask, with `--cell` for the other sizes.
 
 ### Limits
 
@@ -313,3 +460,4 @@ So the mask isn't in `/detect` itself, and you pick it:
 - A line of one or two points has little to go on beyond the range, so the prior decides most of those.
 - Three values per point with an elevation that hardly changes (about 10 cm per point or less) can read as a valid two-value line with small wiggles. In the tests, with a steady climb of 10 cm per point, the two-value reading won for 1 track in 5.
 - It doesn't try other `zFactor`s for the third value, `factor`s that aren't a power of ten, or more than three values per point.
+- With the Bing reader, a short Bing string without digits or `-` is often a plausible Google string too. With a few points, the prior picks Google.

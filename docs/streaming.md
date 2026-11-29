@@ -163,7 +163,7 @@ with `--exe` for the other runtimes. On the 1000 real-world lines, one `Polyline
 
 ## Size
 
-Gzipped with `node scripts/size.js`: 3,721 bytes for the whole entry, 1,782 for `PolylineDecoder` alone. The CLI, which uses it, is 6,987.
+Gzipped with `node scripts/size.js`: 3,699 bytes for the whole entry, 1,772 for `PolylineDecoder` alone. The CLI, which uses it, loads 7,917 for Google's format and 15,688 with every encoding.
 
 ## How it's tested
 

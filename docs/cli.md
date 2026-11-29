@@ -74,12 +74,29 @@ A bad line stops the command with exit code 1 and says which line it was: `polyt
 
 Instead of `--file`, stdin works too: `< routes.txt` or `cat routes.txt |` in bash, `< routes.txt` or `type routes.txt |` in cmd, and `Get-Content routes.txt |` in PowerShell, which has no `<`.
 
+## Other encodings
+
+`-e` (`--encoding`) picks the format: `google` (the default), `flexible` for HERE's Flexible Polyline, `esri` for Esri's compressed geometry and `bing` for Bing Maps point compression. `-f` takes the same names, since none of them is an output format, so `-f esri -f geojson` works too.
+
+```sh
+npx @duoquote/polytini decode -e esri '+hf6de-1vvvvta+hs1url+mmo-5ie+2rk-be+1jh+5n+sk+183'
+npx @duoquote/polytini encode -e bing 35.89431,-110.72522 35.89393,-110.72578
+npx @duoquote/polytini decode -e auto --file mixed.txt
+```
+
+- Input and output are the same as for Google's format: `lat,lng` unless you pass `--lnglat`, and GeoJSON is always `lng,lat`. Esri's x and y are longitude and latitude in WGS84, so `decode -e esri` swaps them to `lat,lng` by default, and `encode -e esri` swaps them back. z- and m-values stay after the two coordinates.
+- `-p` sets Flexible's precision on encode, and Esri's factor to `10 ** p` (without it, the factor ArcGIS would pick). Bing is always precision 5. On decode the string says it, so `-p` is an error there.
+- `--no-strict` works for decode. The encoders of the other formats are always strict.
+- `-e auto` runs [`/detect/all`](api.md#detecting-the-encoding) on every line and decodes it with the best reading, so one file can mix formats. With strict mode on, a line whose best reading isn't valid fails.
+- The other encodings load when `-e` asks for one, so plain `polytini decode` starts as fast as before they were added: 57 ms on Node 25, where loading them all up front made it 62. `-e esri`, `bing` and `flexible` take 1 to 2 ms more, and `-e auto` about 8 ms, for `/detect/all`.
+- The other formats read their input whole instead of in chunks, as each polyline is decoded with the format's own `decode`. `--lines` still writes one result per line as it goes.
+
 ## Options
 
 Installed in a project, the command is `polytini`:
 
 ```
-polytini 0.1.12: encode and decode Google encoded polylines
+polytini 0.1.13: encode and decode encoded polylines
 
 Usage:
   polytini encode [lat,lng ...] [options]
@@ -98,7 +115,11 @@ Options:
       --lnglat         coordinates are [lng, lat], like GeoJSON (GeoJSON
                        input is always read that way)
       --no-strict      accept malformed input instead of failing
-  -f, --format <fmt>   decode output: json (default), geojson, csv or lines
+  -e, --encoding <e>   google (default), flexible (HERE), esri (Esri
+                       compressed geometry), bing (Bing Maps point
+                       compression), or auto for decode: detect it per line
+  -f, --format <fmt>   decode output: json (default), geojson, csv or lines.
+                       The encoding names work here too: -f esri
       --file <path>    read input from a file
       --lines          one input per line, one output per line (NDJSON)
       --field <name>   with --lines: each line is a JSON object and this
@@ -113,6 +134,8 @@ Examples:
   polytini decode -p 6 -f geojson --file route.txt
   polytini decode --lines --file routes.txt
   polytini encode --file points.csv
+  polytini decode -e esri "+hf6de-1vvvvta+hs1url+mmo-5ie"
+  polytini decode -e auto --file mixed.txt
 
 Polylines can contain \ ` | and ^, which shells treat specially. Quote
 them: single quotes in bash, zsh, fish and PowerShell, double quotes in cmd.
