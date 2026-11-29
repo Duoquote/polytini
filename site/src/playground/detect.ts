@@ -178,10 +178,12 @@ export const confidenceOf = (cs: Candidate[]): Confidence =>
 const idOf = (i: Interp) =>
   i.format === "flexible" ? "flexible" : `g${i.precision}-${i.order}-${i.dims}${i.dims === 3 ? "-" + i.zFactor : ""}`
 
+// Only Google and Flexible readings come here: plain /detect doesn't give
+// Esri or Bing ones.
 const interpOf = (c: LibCandidate): Interp =>
   c.format === "flexible"
     ? { format: "flexible" }
-    : { format: "google", precision: c.precision, order: c.order, dims: c.dimensions, ...(c.dimensions === 3 ? { zFactor: c.zFactor } : {}) }
+    : { format: "google", precision: c.precision as number, order: c.order, dims: c.dimensions as 2 | 3, ...(c.dimensions === 3 ? { zFactor: c.zFactor } : {}) }
 
 /**
  * Decodes the input with one reading, leniently, and collects what strict
