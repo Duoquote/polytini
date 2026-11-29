@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { MAP_BOX, PANEL_BOX } from "@/lib/layout"
 import { analyze, type Analysis } from "./analyze"
 import { decodeWith, type Interp } from "./detect"
-import { withElevation, type PolylineOut } from "./encode"
+import { precisionOf, withElevation, type PolylineOut } from "./encode"
 import { EXAMPLES, EXAMPLE_GROUPS, loadLong, type Example } from "./examples"
 import { formatMeters, lengthOf } from "./geo"
 import { allLines, dimsOf, emptyCollection, fromLines, type Collection } from "./model"
@@ -49,7 +49,11 @@ const outFor = (i: Interp | undefined, c: Collection): PolylineOut | null =>
     ? null
     : i.format === "google"
       ? { kind: "google", precision: i.precision, dims: i.dims, zFactor: i.zFactor }
-      : withElevation({ kind: "flexible", precision: 5, thirdDim: 0, thirdDimPrecision: 0 }, dimsOf(c) === 3)
+      : i.format === "esri"
+        ? { kind: "esri", hasZ: dimsOf(c) === 3 }
+        : i.format === "bing"
+          ? { kind: "bing" }
+          : withElevation({ kind: "flexible", precision: 5, thirdDim: 0, thirdDimPrecision: 0 }, dimsOf(c) === 3)
 
 export function Playground() {
   const geo = useGeometry()
@@ -302,7 +306,7 @@ export function Playground() {
             </div>
             <Suspense fallback={<p className="text-xs text-muted-foreground">Loading</p>}>
               {tool === "fix" ? (
-                <FixPanel key={`fix-${epoch}`} collection={geo.collection} precision={out.precision} pending={geo.pending?.source === "fix"} onPreview={previewFix} onApply={applyPending} onCancel={cancelPending} />
+                <FixPanel key={`fix-${epoch}`} collection={geo.collection} precision={precisionOf(out)} pending={geo.pending?.source === "fix"} onPreview={previewFix} onApply={applyPending} onCancel={cancelPending} />
               ) : tool === "simplify" ? (
                 <SimplifyPanel key={`simplify-${epoch}`} collection={geo.collection} out={out} pending={geo.pending?.source === "simplify"} onPreview={previewSimplify} onApply={applyPending} onCancel={cancelPending} />
               ) : tool === "points" ? (

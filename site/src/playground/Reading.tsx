@@ -16,6 +16,8 @@ export function shortLabel(c: Choice, override: Interp | null): string {
   const i = override ?? c.interp
   if (c.kind !== "polyline" || !i) return cap(c.label)
   if (i.format === "flexible") return "HERE Flexible Polyline"
+  if (i.format === "esri") return "Esri compressed geometry"
+  if (i.format === "bing") return "Bing Maps point compression"
   return `Polyline, precision ${i.precision}${i.dims === 3 ? ", with elevation" : ""}${i.order === "lnglat" ? ", longitude first" : ""}`
 }
 

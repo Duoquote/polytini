@@ -112,6 +112,7 @@ export default defineConfig({
       // picks for a browser build of the published package.
       { find: /^@duoquote\/polytini$/, replacement: resolve(repo, "src/browser.js") },
       { find: /^@duoquote\/polytini\/detect\/land$/, replacement: resolve(repo, "src/detect-land.js") },
+      { find: /^@duoquote\/polytini\/detect\/all$/, replacement: resolve(repo, "src/detect-all.js") },
       { find: /^@duoquote\/polytini\/(.+)$/, replacement: resolve(repo, "src/$1.js") },
       { find: "@", replacement: resolve(import.meta.dirname, "./src") },
     ],

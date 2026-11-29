@@ -27,10 +27,13 @@
       "@duoquote/polytini": ["../types/index.d.ts"],
       "@duoquote/polytini/presets": ["../types/presets.d.ts"],
       "@duoquote/polytini/flexible": ["../types/flexible.d.ts"],
+      "@duoquote/polytini/esri": ["../types/esri.d.ts"],
+      "@duoquote/polytini/bing": ["../types/bing.d.ts"],
       "@duoquote/polytini/wasm": ["../types/wasm.d.ts"],
       "@duoquote/polytini/stream": ["../types/stream.d.ts"],
       "@duoquote/polytini/detect": ["../types/detect.d.ts"],
       "@duoquote/polytini/detect/land": ["../types/detect-land.d.ts"],
+      "@duoquote/polytini/detect/all": ["../types/detect-all.d.ts"],
       "@duoquote/polytini/maplibre": ["../types/maplibre.d.ts"],
       "maplibre-gl": ["./node_modules/maplibre-gl/dist/maplibre-gl.d.ts"],
       "geojson": ["./node_modules/@types/geojson/index.d.ts"]

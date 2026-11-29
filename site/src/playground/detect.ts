@@ -1,7 +1,8 @@
 // Works out how an encoded string was most likely encoded, with polytini's
 // own detector (@duoquote/polytini/detect): Google format at which
 // precision, latitude or longitude first, two or three values per point
-// (GraphHopper puts elevation third), or HERE's Flexible Polyline. This
+// (GraphHopper puts elevation third), HERE's Flexible Polyline, Esri's
+// compressed geometry or Bing Maps point compression. This
 // file adds what the playground needs on top: one polyline per line of
 // input, indexes in the whole text, and the decoded lines for the readings
 // it shows.
@@ -15,7 +16,10 @@
 // also gives the strict error: no second, strict decode.
 import { decode } from "@duoquote/polytini"
 import * as flexible from "@duoquote/polytini/flexible"
-import { detect as detectOne, type Candidate as LibCandidate } from "@duoquote/polytini/detect"
+import * as esri from "@duoquote/polytini/esri"
+import * as bing from "@duoquote/polytini/bing"
+// /detect/all: plain /detect doesn't suggest Esri or Bing readings.
+import { detect as detectOne, type Candidate as LibCandidate } from "@duoquote/polytini/detect/all"
 import { isLand } from "@duoquote/polytini/detect/land"
 import type { Pt } from "./model"
 import { haversine, inRange, median } from "./geo"
@@ -27,6 +31,8 @@ export type Order = "latlng" | "lnglat"
 export type Interp =
   | { format: "google"; precision: number; order: Order; dims: 2 | 3; zFactor?: number }
   | { format: "flexible" }
+  | { format: "esri" }
+  | { format: "bing" }
 
 export type StrictIssue = {
   code: string
@@ -160,6 +166,8 @@ export function plausibility(lines: Pt[][], zFactorUsed = false): Plausibility {
 
 export function describe(i: Interp): string {
   if (i.format === "flexible") return "HERE Flexible Polyline"
+  if (i.format === "esri") return "Esri compressed geometry (ArcGIS route directions)"
+  if (i.format === "bing") return "Bing Maps point compression"
   const who: Record<number, string> = {
     5: "Google, OSRM polyline, Mapbox polyline",
     6: "OSRM polyline6, Valhalla, Mapbox polyline6",
@@ -176,14 +184,19 @@ export const confidenceOf = (cs: Candidate[]): Confidence =>
   !cs.length ? "low" : cs[0].prob >= 0.85 ? "high" : cs[0].prob >= 0.6 ? "medium" : "low"
 
 const idOf = (i: Interp) =>
-  i.format === "flexible" ? "flexible" : `g${i.precision}-${i.order}-${i.dims}${i.dims === 3 ? "-" + i.zFactor : ""}`
+  i.format !== "google" ? i.format : `g${i.precision}-${i.order}-${i.dims}${i.dims === 3 ? "-" + i.zFactor : ""}`
 
-// Only Google and Flexible readings come here: plain /detect doesn't give
-// Esri or Bing ones.
+// A Google reading always has a precision and 2 or 3 values per point.
 const interpOf = (c: LibCandidate): Interp =>
-  c.format === "flexible"
-    ? { format: "flexible" }
+  c.format !== "google"
+    ? { format: c.format }
     : { format: "google", precision: c.precision as number, order: c.order, dims: c.dimensions as 2 | 3, ...(c.dimensions === 3 ? { zFactor: c.zFactor } : {}) }
+
+/**
+ * Esri's x, y as lat-first points, with z as the third value. An m-value is
+ * a measure, not an elevation, so it's left out.
+ */
+const esriPoints = (r: ReturnType<typeof esri.decode>): Pt[] => r.paths[0].map((p) => (r.hasZ ? [p[1], p[0], p[2]] : [p[1], p[0]]) as Pt)
 
 /**
  * Decodes the input with one reading, leniently, and collects what strict
@@ -194,7 +207,7 @@ export function decodeWith(text: string, interp: Interp): Candidate {
   const parts = splitInput(text)
   const issues: StrictIssue[] = []
   const lines = parts.map((p, part) => {
-    // The Google-format and Flexible errors differ only in their codes.
+    // The errors of the formats differ only in their codes.
     type Issue = { code: string; index?: number; message: string }
     const seen: Issue[] = []
     const onIssue = (e: Issue) => void seen.push(e)
@@ -203,9 +216,13 @@ export function decodeWith(text: string, interp: Interp): Candidate {
       pts =
         interp.format === "flexible"
           ? (flexible.decode(p.str, { strict: false, onIssue }).polyline as Pt[])
-          : (decode(p.str, { precision: interp.precision, order: interp.order, dimensions: interp.dims, zFactor: interp.dims === 3 ? interp.zFactor : undefined, strict: false, onIssue }) as Pt[])
+          : interp.format === "esri"
+            ? esriPoints(esri.decode(p.str, { strict: false, onIssue }))
+            : interp.format === "bing"
+              ? (bing.decode(p.str, { strict: false, onIssue }) as Pt[])
+              : (decode(p.str, { precision: interp.precision, order: interp.order, dimensions: interp.dims, zFactor: interp.dims === 3 ? interp.zFactor : undefined, strict: false, onIssue }) as Pt[])
     } catch (e) {
-      // A Flexible header that doesn't parse: nothing to decode.
+      // A Flexible or Esri header that doesn't parse: nothing to decode.
       seen.push(e as Issue)
     }
     // Strict mode stops at the first one, so that's the one to report.
@@ -224,7 +241,8 @@ export function detect(text: string): Detection {
   const parts = splitInput(text)
   if (!parts.length) return { candidates: [], confidence: "low" }
   // Each line's readings, added up by reading. A reading has to be there for
-  // every line: Flexible only is when every line has a Flexible header.
+  // every line: Flexible only is when every line has a Flexible header,
+  // and Esri only when every line starts with a sign.
   const sums = new Map<string, { interp: Interp; score: number; reasons: Set<string>; n: number }>()
   for (const p of parts) {
     for (const c of detectOne(p.str, { precisions: PRECISIONS, isLand })) {

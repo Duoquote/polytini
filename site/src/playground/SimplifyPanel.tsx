@@ -5,7 +5,7 @@ import { Slider } from "@/components/ui/slider"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { compact, type Method } from "./compact"
-import { encodeCollection, gzipSize, type PolylineOut } from "./encode"
+import { encodeCollection, gzipSize, precisionOf, type PolylineOut } from "./encode"
 import { formatMeters } from "./geo"
 import type { Collection } from "./model"
 
@@ -152,7 +152,7 @@ export function SimplifyPanel({
             ? "Douglas-Peucker keeps a point when it's further than the tolerance from the simplified line."
             : "Visvalingam removes the point with the flattest triangle until every triangle is at least the tolerance squared, in square meters."}{" "}
           Sizes are for the encoded polyline, at the precision picked in Output
-          {target.precision !== out.precision ? `, lowered to ${target.precision} to match the rounding` : ""}.
+          {precisionOf(target) !== precisionOf(out) ? `, lowered to ${precisionOf(target)} to match the rounding` : ""}.
         </p>
       </details>
     </div>
