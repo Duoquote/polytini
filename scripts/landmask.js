@@ -71,7 +71,8 @@ let packed = '';
 for (const r of runs) {
   if (r < 80) packed += ch(r);
   else if (r < 990) packed += ch(80 + Math.floor((r - 80) / 91)) + ch((r - 80) % 91);
-  else packed += ch(90) + ch(Math.floor(r / 91)) + ch(r % 91);
+  else if (r <= 8280) packed += ch(90) + ch(Math.floor(r / 91)) + ch(r % 91);
+  else throw new Error(`a run of ${r} cells doesn't fit in three characters`);
 }
 const land = bits.filter(Boolean).length;
 writeFileSync(
