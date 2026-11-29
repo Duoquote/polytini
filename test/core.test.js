@@ -311,7 +311,7 @@ for (const { name, api } of all) {
 
   test(`${name}: big inputs go through every buffer size`, () => {
     // 110,000 points is over 1 MB as a string, past the kept scratch size.
-    for (const n of [1, 15, 16, 31, 32, 33, 100, 5000, 110000]) {
+    for (const n of [1, 15, 16, 31, 32, 33, 100, 127, 128, 5000, 110000]) {
       const rand = rng(n), line = [];
       for (let i = 0; i < n; i++) line.push([q(rand() * 180 - 90, 5), q(rand() * 360 - 180, 5)]);
       const s = ref.encode(line, 5);
@@ -320,6 +320,21 @@ for (const { name, api } of all) {
       eq(api.decode(s), want, `decode ${n}`);
       eq(api.decodeFlat(s), want.flat(), `decodeFlat ${n}`);
     }
+  });
+
+  // The core's decodeFlat decodes into a scratch buffer it keeps, so every
+  // result has to be its own copy, the right length after a longer call.
+  test(`${name}: decodeFlat returns a new array of the right length every time`, () => {
+    const long = ref.encode(Array.from({ length: 2000 }, (_, i) => [i / 1000, -i / 700]), 5);
+    const a = api.decodeFlat(long), b = api.decodeFlat(google);
+    eq(b, pts.flat());
+    eq(b.length, 6);
+    a[0] = 99;
+    b[0] = 99;
+    eq(api.decodeFlat(long)[0], 0);
+    eq(api.decodeFlat(google), pts.flat());
+    ok(api.decodeFlat(google) !== api.decodeFlat(google));
+    ok(api.decodeFlat(google).buffer.byteLength == 48, 'no shared bigger buffer');
   });
 }
 
