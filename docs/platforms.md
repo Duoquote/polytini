@@ -90,7 +90,7 @@ For a plain `<script>` tag, use the IIFE build. It sets a global `polytini` with
 
 ## WASM
 
-There's an opt-in WebAssembly build: a hand-written WAT module that assembles to 912 bytes, and since 0.1.5 a second one of 835 bytes that uses JS String Builtins (below). Both are inlined as hex (since 0.1.6; base64 before) so they load the same way in browsers, bundlers, Node, Bun and Deno. Nothing loads them unless you import `/wasm`:
+There's an opt-in WebAssembly build: a hand-written WAT module that assembles to 1,242 bytes, and since 0.1.5 a second one of 1,039 bytes that uses JS String Builtins (below). Since 0.1.12 both encode with WebAssembly SIMD, so engines without it get the JS core instead (see [Without SIMD](#without-simd)). Both are inlined as hex (since 0.1.6; base64 before) so they load the same way in browsers, bundlers, Node, Bun and Deno. Nothing loads them unless you import `/wasm`:
 
 ```js
 import { init, decodeFlat, decodeMany, encodeMany } from '@duoquote/polytini/wasm';
@@ -166,7 +166,15 @@ Detection is one compile with the option: an engine without the builtins ignores
 
 The 1.03 and 1.04 cells are the 64-bit sums (see the changelog): the old module added coordinates in 32 bits, which wrapped past 2^31, and real lines get there at precision 8 and up. The fix costs 2 to 4% on long decodes through that module, which is what Bun, and Node 24 and 26 for `decodeMany`, still use. The Node 22 runs were the noisiest, so most of its cells say "same" even where the median moved by 5 to 10%. The research repo has the commands and every round.
 
-What didn't: a Rust version that reads 8 bytes at a time with 64-bit tricks (SWAR) was 2.7 KB and 10 to 40% slower than the byte loop. Each value starts where the last one ended, and typical GPS values are 1 to 3 characters, so a byte loop with a well-predicted branch is already about 3 cycles per character. SIMD runs into the same chain, so I didn't ship it.
+What didn't: a Rust version that reads 8 bytes at a time with 64-bit tricks (SWAR) was 2.7 KB and 10 to 40% slower than the byte loop. Each value starts where the last one ended, and typical GPS values are 1 to 3 characters, so a byte loop with a well-predicted branch is already about 3 cycles per character. SIMD runs into the same chain when decoding, so the decoder is still a byte loop. Encoding has no such chain until the characters are written: since 0.1.12 the modules scale, range-check, round, subtract and zigzag both coordinates of a point in one 128-bit SIMD pass (`f64x2` and `i32x4`), and the main module writes a 1- or 2-character value with one 16-bit store.
+
+### Without SIMD
+
+The modules use 128-bit WebAssembly SIMD since 0.1.12. Every current engine has it: Chrome and Node since 2021 (Chrome 91, Node 16.4), Firefox 89, Safari 16.4, Bun, Deno and workerd. Older engines, Safari 15 and 16.0 to 16.3 in particular, can't compile the modules.
+
+There `init()` and `initSync()` still succeed, compile nothing, and every `/wasm` function calls the JS core (`src/core.js`) instead: the same strings, numbers and errors as the main entry, at the core's speed. The same happens where there's no `WebAssembly` at all. The check is `WebAssembly.validate` on a 15-byte module whose one type takes a `v128`, once per `init()`; a compiled `WebAssembly.Module` passed to `init(module)` skips it, because the engine already compiled it. Calls before `init()` behave as before: short lines work, longer ones throw the `'init'` error.
+
+The fallback is 67 bytes gzipped. The test suite runs every codec test against a copy of `/wasm` initialized while `WebAssembly.validate` returns false, and `test/wasm.test.js` checks that nothing is compiled there and that `init(module)` still uses the module. Firefox 159 with `javascript.options.wasm` off (no `WebAssembly` global) gave the main entry's results for every function.
 
 ## Cloudflare Workers
 
@@ -230,12 +238,12 @@ What a bundle gets depends on what it imports, so the first rows are imports. Mi
 | import | minified | gzipped |
 |---|--:|--:|
 | `import { decode }` | 2002 B | 1114 B |
-| `import { encode }` | 3196 B | 1491 B |
-| `import { decode, encode }` | 4437 B | 2010 B |
+| `import { encode }` | 3172 B | 1475 B |
+| `import { decode, encode }` | 4413 B | 1995 B |
 | `import { decodeLatLng }` | 2152 B | 1190 B |
 | `import { toGeoJSON }` | 2148 B | 1188 B |
-| `/web`, `import { encode }` | 2248 B | 1229 B |
-| `/web`, `import { decode, encode }` | 3489 B | 1750 B |
+| `/web`, `import { encode }` | 2230 B | 1214 B |
+| `/web`, `import { decode, encode }` | 3471 B | 1734 B |
 | `/lite`, `import { decode }` | 478 B | 297 B |
 | `/lite`, `import { encode }` | 505 B | 349 B |
 | `/lite`, `import { decode, encode }` | 937 B | 508 B |
@@ -244,26 +252,26 @@ Whole entries, every export:
 
 | entry | minified | gzipped |
 |---|--:|--:|
-| default / web | 4490 B | 2047 B |
-| browser (the "browser" condition) | 5468 B | 2315 B |
-| node | 6080 B | 2789 B |
-| bun | 6080 B | 2789 B |
-| deno | 6746 B | 2711 B |
-| wasm (JS glue + both inlined modules) | 14518 B | 5715 B |
-| leaflet | 3995 B | 1965 B |
-| turf | 4765 B | 2215 B |
+| default / web | 4604 B | 2096 B |
+| browser (the "browser" condition) | 5576 B | 2358 B |
+| node | 6194 B | 2839 B |
+| bun | 6194 B | 2839 B |
+| deno | 6854 B | 2756 B |
+| wasm (JS glue + both inlined modules) | 15898 B | 5971 B |
+| leaflet | 3977 B | 1949 B |
+| turf | 4745 B | 2201 B |
 | presets | 818 B | 284 B |
-| flexible | 4299 B | 2110 B |
-| stream | 8384 B | 3721 B |
-| stream, PolylineDecoder only | 3451 B | 1781 B |
-| google | 3973 B | 1969 B |
-| openlayers | 1998 B | 1068 B |
+| flexible | 4301 B | 2112 B |
+| stream | 8378 B | 3699 B |
+| stream, PolylineDecoder only | 3439 B | 1772 B |
+| google | 3955 B | 1953 B |
+| openlayers | 1983 B | 1057 B |
 | maplibre | 3069 B | 1584 B |
 | mapbox | 3065 B | 1586 B |
-| deckgl | 4048 B | 1958 B |
-| detect | 9351 B | 4048 B |
-| detect/land | 4345 B | 2067 B |
-| cli | 16124 B | 6987 B |
+| deckgl | 4180 B | 2018 B |
+| detect | 9487 B | 4116 B |
+| detect/land | 2382 B | 1713 B |
+| cli | 16116 B | 6967 B |
 
 The same imports with Rollup (node-resolve, commonjs, terser) and webpack 5 in production mode, gzipped, `import * as m` for every export (which also keeps the namespace object). From polyline-benchmark's `bench/size.js` on the 0.1.10 tarball, whose esbuild build keeps what it imports in a global, so its column is a little bigger than the one above:
 
@@ -317,6 +325,15 @@ Tried and dropped:
 ## Speed
 
 The best-at-what table is in the [README](../README.md#best-at-what). Every table, chart and round, for every runtime, is in the [benchmark repo](https://github.com/Duoquote/polyline-benchmark/blob/main/docs/results.md).
+
+## What changed in 0.1.12
+
+Four changes from an outside AI agent's exploration branch, each checked against 0.1.11 with a differential run and paired benchmarks in Chrome, Firefox, WebKit, Node, Bun and Deno before it shipped. The output is the same as 0.1.11's. The [changelog](../CHANGELOG.md#0112) has the tables; the short version:
+
+- The fast encode loops check `x * x + y * y < 2.88e17` instead of four comparisons. `encode` took 0.75 to 0.95 of the time on Node, 0.80 to 0.95 on Deno and 0.94 to 0.98 on Bun from 100 points up, 0.89 to 0.97 in Chrome and 0.92 to 0.95 in Firefox, and WebKit was 0.91 to 0.94 from 100 to 10,000 points and the same on short lines and the real-world ones.
+- `decodeFlat` reads the string once instead of twice, into a reused scratch buffer. In the browser entry it took 0.76 to 0.89 of the time in Chrome from 50 points up, 0.72 to 0.88 in Firefox and 0.72 to 0.82 in WebKit at every length. On Node, Bun and Deno only lines under 64 characters use that loop: 0.84 to 0.95 at 10 points, and the same on Node 24. The copy out of the scratch buffer is a loop for short lines and `set()` for long ones, because `slice()` made short lines 1.13 to 2.2 times slower in Firefox and WebKit.
+- `/wasm` encodes with 128-bit SIMD and decodes with a sentinel instead of a bounds check: `encode` 0.42 to 0.85 of the time from 100 points up, `decodeFlat` and `decodeMany` 0.68 to 0.91 from 100 points up. Engines without SIMD get the JS core ([Without SIMD](#without-simd)).
+- `/detect/land` is 1,713 bytes gzipped instead of 2,067.
 
 ## What changed in 0.1.10
 

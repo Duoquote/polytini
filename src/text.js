@@ -14,7 +14,7 @@
 //   points in browsers (see min below). Both the cost and the best decoder
 //   depend on the runtime, so an entry can change them (tune below; deno.js
 //   does).
-import { st, opts, LIMIT, slowEncode, decodeWith, flatWith, decodeLoop, flatLoop, encode as coreEncode, encodeFlat as coreEncodeFlat } from './core.js';
+import { st, opts, slowEncode, decodeWith, flatWith, decodeLoop, flatLoop, encode as coreEncode, encodeFlat as coreEncodeFlat } from './core.js';
 
 const te = /* @__PURE__ */ new TextEncoder();
 // The decoder that makes the string, and the number of points encode starts
@@ -146,7 +146,7 @@ function bytesLoop(src, f, a, flat) {
         x = pt[a];
         y = pt[1 - a];
       }
-      if (typeof x != 'number' || typeof y != 'number' || !((x *= f) < LIMIT && x > -LIMIT && (y *= f) < LIMIT && y > -LIMIT)) return null;
+      if (typeof x != 'number' || typeof y != 'number' || !((x *= f) * x + (y *= f) * y < 2.88e17)) return null;
       // Half away from zero, the same way as core.js (see the note after LIMIT there).
       p = (x < 0 ? x - 0.49999999999999994 : x + 0.49999999999999994) | 0;
       q = (y < 0 ? y - 0.49999999999999994 : y + 0.49999999999999994) | 0;

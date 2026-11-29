@@ -95,7 +95,35 @@ export async function entries() {
     WebAssembly.Module = Module;
   }
   list.push({ name: 'wasm (no string builtins)', api: plain });
+  // And without WebAssembly SIMD (Safari before 16.4): init compiles nothing
+  // and every function runs the JS core.
+  list.push({ name: 'wasm (no SIMD)', api: await noSimd((w) => w.init()) });
   return (cached = list);
+}
+
+/**
+ * A fresh copy of src/wasm.js, initialized by fn while WebAssembly.validate
+ * says no, as it does for SIMD modules on engines without SIMD. Counts the
+ * modules compiled meanwhile in noSimd.compiled.
+ */
+export async function noSimd(fn) {
+  const w = await freshWasm();
+  const { validate, Module, instantiate } = WebAssembly;
+  let compiled = 0;
+  WebAssembly.validate = () => false;
+  WebAssembly.Module = function (b, o) {
+    compiled++;
+    return new Module(b, o);
+  };
+  WebAssembly.Module.prototype = Module.prototype;
+  WebAssembly.instantiate = (...a) => (compiled++, instantiate(...a));
+  try {
+    await fn(w);
+  } finally {
+    Object.assign(WebAssembly, { validate, Module, instantiate });
+  }
+  noSimd.compiled = compiled;
+  return w;
 }
 
 /** Whether the wasm entry in entries() runs on string builtins. */

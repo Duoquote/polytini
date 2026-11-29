@@ -50,7 +50,11 @@ for (let row = 0; row < 180; row++) {
 }
 const rows = 180 / cell, cols = 360 / cell, bits = new Array(rows * cols).fill(0);
 for (let row = 0; row < 180; row++) for (let col = 0; col < 360; col++) if (fine[row * 360 + col]) bits[Math.floor(row / cell) * cols + Math.floor(col / cell)] = 1;
-// Run lengths, alternating water and land, starting with water, in base 36.
+// Run lengths, alternating water and land, starting with water, packed with
+// prefix-91 printable ASCII (codes 35..126 skipping 92 '\'):
+//   0..79  -> 1 char (run = c)
+//   80..89 -> 2 chars (run = 80 + (c - 80) * 91 + next, covers 80..989)
+//   90     -> 3 chars (run = a * 91 + b, covers up to 8280)
 const runs = [];
 let cur = 0, n = 0;
 for (const b of bits) {
@@ -62,6 +66,14 @@ for (const b of bits) {
   }
 }
 runs.push(n);
+const ch = (v) => String.fromCharCode(v < 57 ? v + 35 : v + 36);
+let packed = '';
+for (const r of runs) {
+  if (r < 80) packed += ch(r);
+  else if (r < 990) packed += ch(80 + Math.floor((r - 80) / 91)) + ch((r - 80) % 91);
+  else if (r <= 8280) packed += ch(90) + ch(Math.floor(r / 91)) + ch(r % 91);
+  else throw new Error(`a run of ${r} cells doesn't fit in three characters`);
+}
 const land = bits.filter(Boolean).length;
 writeFileSync(
   new URL('../src/detect-land.js', import.meta.url),
@@ -69,14 +81,18 @@ writeFileSync(
 // domain): ${land} of ${bits.length} cells of ${cell} by ${cell} degrees have land in them.
 // Don't edit by hand.
 /* @ts-self-types="../types/detect-land.d.ts" */
-const RUNS = '${runs.map((r) => r.toString(36)).join(',')}';
+const RUNS = "${packed}";
 
 let grid;
 const load = () => {
   const g = new Uint8Array(${bits.length});
-  let i = 0, on = 0;
-  for (const r of RUNS.split(',')) {
-    const n = parseInt(r, 36);
+  let i = 0, j = 0, on = 0;
+  const rd = () => {
+    const c = RUNS.charCodeAt(j++);
+    return c - (c > 92 ? 36 : 35);
+  };
+  while (j < RUNS.length) {
+    const c = rd(), n = c < 80 ? c : c < 90 ? 80 + (c - 80) * 91 + rd() : rd() * 91 + rd();
     if (on) g.fill(1, i, i + n);
     i += n;
     on ^= 1;

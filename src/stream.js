@@ -9,7 +9,7 @@
 // per-character code of slowDecode for everything else (a point split
 // between chunks, other dimensions, bad characters, huge values).
 /* @ts-self-types="../types/stream.d.ts" */
-import { opts, st, chars, LIMIT } from './core.js';
+import { opts, st, chars } from './core.js';
 import { PolylineError, fail, issue } from './error.js';
 import { Lines, toText, flushText } from './lines.js';
 
@@ -256,8 +256,8 @@ export class PolylineEncoder {
   run(src, off, flat, n) {
     const two = this.d == 2, f = this.f, a = +this.sw, last = this.l;
     let s = '', j = 0, la = last[0], lb = last[1], x, y, p, q, w, pt;
-    // Whether the previous values fit the 32-bit delta math.
-    let fits = two && la < LIMIT && la > -LIMIT && lb < LIMIT && lb > -LIMIT;
+    // Whether the previous values fit the 32-bit delta math (sqrt(2.88e17) < 2^29 - 1).
+    let fits = two && la * la + lb * lb < 2.88e17;
     for (; j < n; j++) {
       if (fits) {
         if (flat) {
@@ -268,11 +268,9 @@ export class PolylineEncoder {
           x = pt == null ? pt : pt[a];
           y = pt == null ? pt : pt[1 - a];
         }
-        if (typeof x == 'number' && typeof y == 'number' && (x *= f) < LIMIT && x > -LIMIT && (y *= f) < LIMIT && y > -LIMIT) {
-          p = x < 0 ? -((0.5 - x) | 0) : (x + 0.5) | 0;
-          q = y < 0 ? -((0.5 - y) | 0) : (y + 0.5) | 0;
-          if (x < 0.5 && x > -0.5) p = 0;
-          if (y < 0.5 && y > -0.5) q = 0;
+        if (typeof x == 'number' && typeof y == 'number' && (x *= f) * x + (y *= f) * y < 2.88e17) {
+          p = (x < 0 ? x - 0.49999999999999994 : x + 0.49999999999999994) | 0;
+          q = (y < 0 ? y - 0.49999999999999994 : y + 0.49999999999999994) | 0;
           w = p - la;
           w = (w << 1) ^ (w >> 31);
           s += w < 1024 ? CHARS[w] : chars(w);
@@ -292,7 +290,7 @@ export class PolylineEncoder {
       if (two) {
         la = last[0];
         lb = last[1];
-        fits = la < LIMIT && la > -LIMIT && lb < LIMIT && lb > -LIMIT;
+        fits = la * la + lb * lb < 2.88e17;
       }
     }
     if (two) {

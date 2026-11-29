@@ -84,7 +84,7 @@ Mistakes to avoid:
 - Strict mode is on by default. Malformed input throws a `PolylineError` with a `code` (`'char'`, `'truncated'`, `'overflow'`, `'coordinate'`, `'input'`, `'option'`, `'init'`) and, where it makes sense, an `index`. A `'truncated'` error usually means the string was cut somewhere upstream, for example by a URL or a database column. Fix the input, or pass `{ strict: false }` on purpose: then decode skips invalid characters and drops an incomplete last point, and encode treats missing or non-finite coordinates as 0. To decode leniently and still report the problem, add `onIssue: (err) => ...`: it gets the `PolylineError` strict mode would have thrown (and any later ones), without throwing. Don't decode twice, once strict and once lenient, for that.
 - Polylines often contain a backslash. In a JS or JSON string literal, write it as `\\`. On the command line, quote the polyline: single quotes in bash, zsh, fish and PowerShell, double quotes in cmd. A polyline can contain `` ` ``, `\`, `|` and `^` but never `'`, `"`, `$`, `%` or `!`. In cmd, a polyline that ends in `\` needs it doubled (`"...\\"`). Or use `--file`.
 - A fetch body or a file read in chunks: use `@duoquote/polytini/stream` (`res.body.pipeThrough(new DecodeStream())`) instead of concatenating the chunks. Points come out per chunk, and strict mode throws the same `PolylineError` code and index as `decode` on the whole string, a `'truncated'` one at the end.
-- `/wasm` needs `await init()` or `initSync()` once before any call, or it throws a `PolylineError` with code `'init'`. On Cloudflare Workers, WebAssembly can't be compiled from bytes, so pass the module: `import wasm from '@duoquote/polytini/polytini.wasm'; await init(wasm);`. JSR doesn't ship the `.wasm` file, so use the npm package for `/wasm` on Workers. The default import needs nothing special on Workers.
+- `/wasm` needs `await init()` or `initSync()` once before any call, or it throws a `PolylineError` with code `'init'`. Where the engine has no WebAssembly SIMD (Safari before 16.4), `init()` still succeeds and every function runs the JS core, with the same results. On Cloudflare Workers, WebAssembly can't be compiled from bytes, so pass the module: `import wasm from '@duoquote/polytini/polytini.wasm'; await init(wasm);`. JSR doesn't ship the `.wasm` file, so use the npm package for `/wasm` on Workers. The default import needs nothing special on Workers.
 - `/wasm` pays off for typed arrays (`decodeFlat`, `encodeFlat`) and for many lines in one call (`decodeMany`, `encodeMany`). On V8 (Chrome, Node 22.19+ and 24+, Deno) it uses JS String Builtins, which also makes short lines faster than the main entry. For `[lat, lng]` arrays the default entry is as fast or faster.
 - `require()` on Node 22.12 and newer, Bun and Electron loads the same ESM files as `import`, so there's one `PolylineError` class. Where it gets the CommonJS build instead (Node before 22.12, Jest, Deno's `createRequire`, Yarn PnP), each subpath is its own bundle, so a `PolylineError` from `/turf` isn't `instanceof` the one from the main entry. Check `err.name === 'PolylineError'` or `err.code` if your code can run there. Node 22.12.x prints an `ExperimentalWarning` for `require()` of ESM; 22.13 and newer don't.
 - `/lite` takes a precision from 0 to 6 only. No options object, presets, `order` or `strict: false`: `decode(str, osrm6)` throws, so use the main entry for those. Its errors are plain `Error`s with the message `'Invalid polyline'` or `'Invalid coordinate'`, not `PolylineError`. It's meant for browser bundles; on servers use the main entry, which is faster on long lines.
@@ -286,10 +286,13 @@ export type WasmSource = object | ArrayBuffer | ArrayBufferView;
  * Called without a module, it also compiles a second module on JS String
  * Builtins where the engine is V8 and has them (Chrome 130+, Node 22.19+
  * and 24+, Deno), which some calls use. The results are the same either way.
+ * Where the engine has no WebAssembly SIMD (Safari before 16.4) or no
+ * WebAssembly, it compiles nothing and every function uses the JS core,
+ * with the same results.
  */
 export function init(module?: WasmSource): Promise<void>;
 
-/** The same, synchronously. Fine here because the module is under 1 KB. */
+/** The same, synchronously. Fine here because the module is about 1 KB. */
 export function initSync(module?: WasmSource): void;
 
 /** Many lines decoded in one call: all points in one array, plus where each line starts. */
@@ -1694,11 +1697,11 @@ So the mask isn't in `/detect` itself, and you pick it:
 | Mask | Gzipped | Longitude first, generated tracks |
 |---|--:|--:|
 | none | 0 B | 18.5% |
-| 3 degrees | 689 B | 40.7% |
-| 2 degrees | 993 B | 40.7% |
-| 1 degree (`/detect/land`) | 2,067 B | 49.0% |
+| 3 degrees | 628 B | 40.7% |
+| 2 degrees | 849 B | 40.7% |
+| 1 degree (`/detect/land`) | 1,713 B | 49.0% |
 
-`/detect` is 4,048 bytes gzipped: the core's decoder, `/flexible`'s decoder, the presets and the scoring. No other entry includes it. `scripts/landmask.js` builds the mask, with `--cell` for the other sizes.
+`/detect` is 4,116 bytes gzipped: the core's decoder, `/flexible`'s decoder, the presets and the scoring. No other entry includes it. `scripts/landmask.js` builds the mask, with `--cell` for the other sizes. Since 0.1.12 the mask is stored as run lengths in printable ASCII, one character for a run under 80 cells, two under 990 and three up to 8,280, instead of decimal numbers with commas: 1,713 bytes gzipped instead of 2,067, and the same answer for every cell.
 
 #### Limits
 
@@ -2077,7 +2080,7 @@ Instead of `--file`, stdin works too: `< routes.txt` or `cat routes.txt |` in ba
 Installed in a project, the command is `polytini`:
 
 ```
-polytini 0.1.11: encode and decode Google encoded polylines
+polytini 0.1.12: encode and decode Google encoded polylines
 
 Usage:
   polytini encode [lat,lng ...] [options]

@@ -11,10 +11,10 @@
 // spacing below k, so powers of two are covered), both signs. --random adds
 // that many random bit patterns below 2^29 and random coordinates times
 // 10^p. Each value goes through the loops' expression (EXPR, which has to
-// appear in src/core.js, src/fast.js and src/text.js for x and y, or the
-// script fails) and is compared with Math.round on the magnitude, which is
-// half away from zero and what slowEncode does. As a control, plain
-// (x + 0.5) | 0 is checked too: it has to fail at exactly
+// appear in src/core.js, src/fast.js, src/text.js and src/stream.js for x
+// and y, or the script fails) and is compared with Math.round on the
+// magnitude, which is half away from zero and what slowEncode does. As a
+// control, plain (x + 0.5) | 0 is checked too: it has to fail at exactly
 // ±0.49999999999999994, or the harness isn't seeing the case the loops'
 // form is for.
 //
@@ -79,7 +79,7 @@ function part({ from, to, random, seed }) {
 if (!isMainThread) parentPort.postMessage(part(workerData));
 else {
   // The loops have to round the way this checks.
-  for (const f of ['core', 'fast', 'text']) {
+  for (const f of ['core', 'fast', 'text', 'stream']) {
     const src = readFileSync(new URL(`../src/${f}.js`, import.meta.url), 'utf8');
     for (const v of ['x', 'y']) {
       if (!src.includes(EXPR.replaceAll('x', v))) {

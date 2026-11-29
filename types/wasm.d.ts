@@ -51,10 +51,13 @@ export type WasmSource = object | ArrayBuffer | ArrayBufferView;
  * Called without a module, it also compiles a second module on JS String
  * Builtins where the engine is V8 and has them (Chrome 130+, Node 22.19+
  * and 24+, Deno), which some calls use. The results are the same either way.
+ * Where the engine has no WebAssembly SIMD (Safari before 16.4) or no
+ * WebAssembly, it compiles nothing and every function uses the JS core,
+ * with the same results.
  */
 export function init(module?: WasmSource): Promise<void>;
 
-/** The same, synchronously. Fine here because the module is under 1 KB. */
+/** The same, synchronously. Fine here because the module is about 1 KB. */
 export function initSync(module?: WasmSource): void;
 
 /** Many lines decoded in one call: all points in one array, plus where each line starts. */
