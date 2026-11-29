@@ -58,7 +58,7 @@ decode(osrmGeometry, { precision: 6, order: 'lnglat' });        // OSRM polyline
 
 ## Speed
 
-From the [benchmark](https://github.com/Duoquote/polyline-benchmark)'s 27 November 2026 run with 0.1.4, on Bun, Node 22 to 26, Deno and Chrome. Encoding is about twice as fast as the next library on every runtime. Decoding is ahead on long and real-world lines on most runtimes, behind at 10 points everywhere except Bun (by 11 to 21%), and behind in Chrome at most lengths. A cell moved by 5 to 7% between rounds, and the hatched cells are inside that.
+From the [benchmark](https://github.com/Duoquote/polyline-benchmark)'s 29 November 2026 run with 0.1.12, on Bun, Node 22 to 26, Deno and Chrome. Encoding is 1.9 to 3.3 times as fast as the next library from 100 points up on every runtime (8 times at 100,000 points on Node 22 and 23), and 1.04 to 1.71 times at 10 points. Decoding is ahead on the real-world lines on every runtime except Chrome, where it's even, and on long lines on most runtimes. It's behind at 10 points everywhere except Bun, by 8 to 17%, and in Chrome from 10 to 100,000 points. A cell moved by 4 to 6% between rounds, and the hatched cells are inside that.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Duoquote/polyline-benchmark/main/docs/charts/overview-dark.svg">
@@ -81,13 +81,13 @@ From the same run, across every runtime (geometric mean over runtimes and line l
 
 | Situation | Best | Runner-up | Margin |
 |---|---|---|--:|
-| Decode short lines (10 and 100 points) | **@duoquote/polytini** | @placemarkio/polyline | 1.04x faster |
+| Decode short lines (10 and 100 points) | **@duoquote/polytini** | @placemarkio/polyline | 1.04x faster, within the noise |
 | Decode long lines (10,000 and 100,000 points) | **@duoquote/polytini** | @googlemaps/polyline-codec | 1.13x faster |
-| Decode real-world lines (median 82 points) | **@duoquote/polytini** | @googlemaps/polyline-codec | 1.26x faster |
-| Encode, any length | **@duoquote/polytini** | google-polyline | 2.18x faster |
-| Decode to typed arrays | **@duoquote/polytini (wasm, Float64Array)** | @duoquote/polytini (Float64Array) | 1.03x faster, within the noise |
-| Encode from typed arrays | **@duoquote/polytini (Float64Array)** | @duoquote/polytini (wasm, Float64Array) | 1.07x faster |
-| Decode 1000 lines in one call | **@duoquote/polytini (wasm decodeMany/encodeMany)** | @duoquote/polytini (wasm, Float64Array) | 1.48x faster |
+| Decode real-world lines (median 82 points) | **@duoquote/polytini** | @googlemaps/polyline-codec | 1.27x faster |
+| Encode, any length | **@duoquote/polytini** | google-polyline | 2.45x faster |
+| Decode to typed arrays | **@duoquote/polytini (wasm, Float64Array)** | @duoquote/polytini (Float64Array) | 1.25x faster |
+| Encode from typed arrays | **@duoquote/polytini (wasm, Float64Array)** | @duoquote/polytini (Float64Array) | 1.44x faster |
+| Decode 1000 lines in one call | **@duoquote/polytini (wasm decodeMany/encodeMany)** | @duoquote/polytini (wasm, Float64Array) | 1.59x faster |
 | Least memory per decode (10,000 points, [lat, lng] arrays) | **@duoquote/polytini (764.8 KB)** | @googlemaps/polyline-codec (766.2 KB) | 0.2% less |
 | Smallest bundle, decode only (gzipped) | @placemarkio/polyline (230 B) | @googlemaps/polyline-codec (252 B) | 22 B smaller |
 | Smallest bundle, decode and encode (gzipped) | @placemarkio/polyline (424 B) | google-polyline (464 B) | 40 B smaller |
