@@ -238,12 +238,12 @@ What a bundle gets depends on what it imports, so the first rows are imports. Mi
 | import | minified | gzipped |
 |---|--:|--:|
 | `import { decode }` | 2002 B | 1114 B |
-| `import { encode }` | 3196 B | 1491 B |
-| `import { decode, encode }` | 4437 B | 2010 B |
+| `import { encode }` | 3172 B | 1475 B |
+| `import { decode, encode }` | 4413 B | 1995 B |
 | `import { decodeLatLng }` | 2152 B | 1190 B |
 | `import { toGeoJSON }` | 2148 B | 1188 B |
-| `/web`, `import { encode }` | 2248 B | 1229 B |
-| `/web`, `import { decode, encode }` | 3489 B | 1750 B |
+| `/web`, `import { encode }` | 2230 B | 1214 B |
+| `/web`, `import { decode, encode }` | 3471 B | 1734 B |
 | `/lite`, `import { decode }` | 478 B | 297 B |
 | `/lite`, `import { encode }` | 505 B | 349 B |
 | `/lite`, `import { decode, encode }` | 937 B | 508 B |
@@ -252,26 +252,26 @@ Whole entries, every export:
 
 | entry | minified | gzipped |
 |---|--:|--:|
-| default / web | 4490 B | 2047 B |
-| browser (the "browser" condition) | 5468 B | 2315 B |
-| node | 6080 B | 2789 B |
-| bun | 6080 B | 2789 B |
-| deno | 6746 B | 2711 B |
-| wasm (JS glue + both inlined modules) | 14518 B | 5715 B |
-| leaflet | 3995 B | 1965 B |
-| turf | 4765 B | 2215 B |
+| default / web | 4604 B | 2096 B |
+| browser (the "browser" condition) | 5576 B | 2358 B |
+| node | 6194 B | 2839 B |
+| bun | 6194 B | 2839 B |
+| deno | 6854 B | 2756 B |
+| wasm (JS glue + both inlined modules) | 15898 B | 5971 B |
+| leaflet | 3977 B | 1949 B |
+| turf | 4745 B | 2201 B |
 | presets | 818 B | 284 B |
-| flexible | 4299 B | 2110 B |
-| stream | 8384 B | 3721 B |
-| stream, PolylineDecoder only | 3451 B | 1781 B |
-| google | 3973 B | 1969 B |
-| openlayers | 1998 B | 1068 B |
+| flexible | 4301 B | 2112 B |
+| stream | 8378 B | 3699 B |
+| stream, PolylineDecoder only | 3439 B | 1772 B |
+| google | 3955 B | 1953 B |
+| openlayers | 1983 B | 1057 B |
 | maplibre | 3069 B | 1584 B |
 | mapbox | 3065 B | 1586 B |
-| deckgl | 4048 B | 1958 B |
-| detect | 9351 B | 4048 B |
-| detect/land | 4345 B | 2067 B |
-| cli | 16124 B | 6987 B |
+| deckgl | 4180 B | 2018 B |
+| detect | 9487 B | 4116 B |
+| detect/land | 2382 B | 1713 B |
+| cli | 16116 B | 6967 B |
 
 The same imports with Rollup (node-resolve, commonjs, terser) and webpack 5 in production mode, gzipped, `import * as m` for every export (which also keeps the namespace object). From polyline-benchmark's `bench/size.js` on the 0.1.10 tarball, whose esbuild build keeps what it imports in a global, so its column is a little bigger than the one above:
 
@@ -325,6 +325,15 @@ Tried and dropped:
 ## Speed
 
 The best-at-what table is in the [README](../README.md#best-at-what). Every table, chart and round, for every runtime, is in the [benchmark repo](https://github.com/Duoquote/polyline-benchmark/blob/main/docs/results.md).
+
+## What changed in 0.1.12
+
+Four changes from an outside AI agent's exploration branch, each checked against 0.1.11 with a differential run and paired benchmarks in Chrome, Firefox, WebKit, Node, Bun and Deno before it shipped. The output is the same as 0.1.11's. The [changelog](../CHANGELOG.md#0112) has the tables; the short version:
+
+- The fast encode loops check `x * x + y * y < 2.88e17` instead of four comparisons. `encode` took 0.75 to 0.95 of the time on Node, 0.80 to 0.95 on Deno and 0.94 to 0.98 on Bun from 100 points up, 0.89 to 0.97 in Chrome and 0.92 to 0.95 in Firefox, and WebKit was 0.91 to 0.94 from 100 to 10,000 points and the same on short lines and the real-world ones.
+- `decodeFlat` reads the string once instead of twice, into a reused scratch buffer. In the browser entry it took 0.76 to 0.89 of the time in Chrome from 50 points up, 0.72 to 0.88 in Firefox and 0.72 to 0.82 in WebKit at every length. On Node, Bun and Deno only lines under 64 characters use that loop: 0.84 to 0.95 at 10 points, and the same on Node 24. The copy out of the scratch buffer is a loop for short lines and `set()` for long ones, because `slice()` made short lines 1.13 to 2.2 times slower in Firefox and WebKit.
+- `/wasm` encodes with 128-bit SIMD and decodes with a sentinel instead of a bounds check: `encode` 0.42 to 0.85 of the time from 100 points up, `decodeFlat` and `decodeMany` 0.68 to 0.91 from 100 points up. Engines without SIMD get the JS core ([Without SIMD](#without-simd)).
+- `/detect/land` is 1,713 bytes gzipped instead of 2,067.
 
 ## What changed in 0.1.10
 
