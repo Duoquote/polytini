@@ -4,10 +4,13 @@
 import * as polytini from '@duoquote/polytini';
 import { osrm6, graphhopper3d } from '@duoquote/polytini/presets';
 import * as flexible from '@duoquote/polytini/flexible';
+import * as esri from '@duoquote/polytini/esri';
+import * as bing from '@duoquote/polytini/bing';
 import * as lite from '@duoquote/polytini/lite';
 import * as stream from '@duoquote/polytini/stream';
 import { detect, decodeAuto } from '@duoquote/polytini/detect';
 import { isLand } from '@duoquote/polytini/detect/land';
+import * as detectAll from '@duoquote/polytini/detect/all';
 import { toFeature, fromGeoJSON } from '@duoquote/polytini/turf';
 import { polylineData, addPolylineLayer } from '@duoquote/polytini/maplibre';
 import { decodePath, encodePath } from '@duoquote/polytini/google';
@@ -21,6 +24,10 @@ const POINTS = [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]];
 // HERE's example from the flexible polyline README.
 const HERE = 'BFoz5xJ67i1B1B7PzIhaxL7Y';
 const HERE_POINTS = [[50.10228, 8.69821], [50.10201, 8.69567], [50.10063, 8.6915], [50.09878, 8.68752]];
+// A route direction from Esri's San Diego sample server, and Microsoft's
+// point compression example.
+const ESRI = '+hf6de-1vvvvta+hs1url+mmo-5ie+2rk-be+1jh+5n+sk+183';
+const BING = 'vx1vilihnM6hR7mEl2Q';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const close = (a, b) => a.length === b.length && a.every((p, i) => p.every((v, j) => Math.abs(v - b[i][j]) < 1e-9));
@@ -74,12 +81,15 @@ async function run() {
   check('flexible: decode', close(flexible.decode(HERE).polyline, HERE_POINTS));
   check('flexible: encode', flexible.encode({ polyline: HERE_POINTS }) === HERE);
   check('flexible: header', flexible.header(HERE).precision === 5);
+  check('esri: round trip', esri.encode(esri.decode(ESRI)) === ESRI && esri.decode(ESRI).paths[0].length === 5);
+  check('bing: round trip', bing.encode(bing.decode(BING)) === BING && bing.decode(BING).length === 4);
 
   const issues = [];
   polytini.decode(GOOGLE + '!', { strict: false, onIssue: (e) => issues.push(e) });
   check('default: onIssue', issues.length === 1 && issues[0] instanceof polytini.PolylineError && issues[0].index === GOOGLE.length);
   check('detect: Google example', detect(GOOGLE)[0].precision === 5 && close(decodeAuto(GOOGLE).coordinates, POINTS));
   check('detect: flexible', detect(HERE)[0].format === 'flexible');
+  check('detect/all: esri and bing', detectAll.detect(ESRI)[0].format === 'esri' && detectAll.detect(BING)[0].format === 'bing' && !detect(ESRI).some((c) => c.format === 'esri'));
   check('detect/land', isLand(41, 29) && !isLand(0, 0) && detect(GOOGLE, { isLand })[0].precision === 5);
 
   // A fetch body in small pieces, the way a Worker gets one from upstream.

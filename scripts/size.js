@@ -40,16 +40,36 @@ export const entries = [
   { name: 'turf', file: 'src/turf.js', platform: 'browser', budget: 2250 },
   { name: 'presets', file: 'src/presets.js', platform: 'browser', budget: 300 },
   { name: 'flexible', file: 'src/flexible.js', platform: 'browser', budget: 2200 },
+  // One format alone: what an import of only that format ships. Each of
+  // these shares nothing with the Google-format code but PolylineError.
+  { name: '/flexible, import { decode }', code: imports('flexible', 'decode'), platform: 'browser', budget: 1210 },
+  { name: '/flexible, import { encode }', code: imports('flexible', 'encode'), platform: 'browser', budget: 1255 },
+  { name: '/flexible, import { decode, encode }', code: imports('flexible', 'decode, encode'), platform: 'browser', budget: 2060 },
+  { name: 'esri', file: 'src/esri.js', platform: 'browser', budget: 2640 },
+  { name: '/esri, import { decode }', code: imports('esri', 'decode'), platform: 'browser', budget: 1835 },
+  { name: '/esri, import { encode }', code: imports('esri', 'encode'), platform: 'browser', budget: 1090 },
+  { name: '/esri, import { decode, encode }', code: imports('esri', 'decode, encode'), platform: 'browser', budget: 2600 },
+  { name: 'bing', file: 'src/bing.js', platform: 'browser', budget: 1620 },
+  { name: '/bing, import { decode }', code: imports('bing', 'decode'), platform: 'browser', budget: 950 },
+  { name: '/bing, import { encode }', code: imports('bing', 'encode'), platform: 'browser', budget: 1010 },
+  { name: '/bing, import { decode, encode }', code: imports('bing', 'decode, encode'), platform: 'browser', budget: 1585 },
   { name: 'stream', file: 'src/stream.js', platform: 'browser', budget: 3780 },
   { name: 'stream, PolylineDecoder only', code: "export { PolylineDecoder } from './src/stream.js'", platform: 'browser', budget: 1860 },
-  { name: 'detect', file: 'src/detect.js', platform: 'browser', budget: 4220 },
+  { name: 'detect', file: 'src/detect.js', platform: 'browser', budget: 4410 },
   { name: 'detect/land', file: 'src/detect-land.js', platform: 'browser', budget: 1790 },
+  // The readers alone, as an import next to /detect, and /detect/all.
+  { name: 'detect/esri', file: 'src/detect-esri.js', platform: 'browser', budget: 2155 },
+  { name: 'detect/bing', file: 'src/detect-bing.js', platform: 'browser', budget: 1150 },
+  { name: 'detect/all', file: 'src/detect-all.js', platform: 'browser', budget: 6550 },
   { name: 'google', file: 'src/google.js', platform: 'browser', budget: 2040 },
   { name: 'openlayers', file: 'src/openlayers.js', platform: 'browser', budget: 1100 },
   { name: 'maplibre', file: 'src/maplibre.js', platform: 'browser', budget: 1600 },
   { name: 'mapbox', file: 'src/mapbox.js', platform: 'browser', budget: 1600 },
   { name: 'deckgl', file: 'src/deckgl.js', platform: 'browser', budget: 2100 },
-  { name: 'cli', file: 'src/cli.js', platform: 'node', budget: 7140 },
+  // What the command loads for Google's format: the other encodings are
+  // imported when -e asks for one. Then the whole of it, as -e auto loads.
+  { name: 'cli (what -e google loads)', file: 'src/cli.js', platform: 'node', external: ['./flexible.js', './esri.js', './bing.js', './detect-all.js'], budget: 8235 },
+  { name: 'cli, with every encoding', file: 'src/cli.js', platform: 'node', budget: 16320 },
 ];
 
 export async function measure(e) {
@@ -59,7 +79,7 @@ export async function measure(e) {
     minify: true,
     format: 'esm',
     platform: e.platform,
-    external,
+    external: [...external, ...(e.external ?? [])],
     write: false,
     logLevel: 'silent',
   });

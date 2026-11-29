@@ -5,9 +5,12 @@ import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { run, command, lineOf, VERSION } from '../src/cli-lib.js';
+import { run, command, lineOf, load, VERSION } from '../src/cli-lib.js';
 import { decode as decodeAll, encode as encodeAll } from '../src/web.js';
 import { benchFixtures } from './bench-fixtures.js';
+import * as Esri from '../src/esri.js';
+import * as Bing from '../src/bing.js';
+import * as Flex from '../src/flexible.js';
 
 const s = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
 const pts = [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]];
@@ -36,6 +39,78 @@ test('decode formats', () => {
   eq(run(['decode', s, '-f', 'csv', '--lnglat']), 'lng,lat\n-120.2,38.5\n-120.95,40.7\n-126.453,43.252');
   eq(run(['decode', s, '-f', 'lines']), '38.5,-120.2\n40.7,-120.95\n43.252,-126.453');
   eq(run(['decode', '']), '[]');
+});
+
+const ESRI = '+hf6de-1vvvvta+hs1url+mmo-5ie+2rk-be+1jh+5n+sk+183', BING = 'vx1vilihnM6hR7mEl2Q', HERE = 'BFoz5xJ67i1B1B7PzIhaxL7Y';
+
+test('run() needs load() for the other encodings, and google needs nothing', async () => {
+  // The first test to touch them: nothing is loaded yet in this process.
+  for (const e of ['flexible', 'esri', 'bing', 'auto']) throws(() => run(['decode', '-e', e, 'x']), undefined, e);
+  await load('google');
+  eq(run(['decode', '-e', 'google', s]), JSON.stringify(pts));
+  for (const e of ['flexible', 'esri', 'bing', 'auto']) await load(e);
+  // Loading twice is fine.
+  await load('esri');
+});
+
+test('the real command loads each encoding on its own', () => {
+  const out = (args) => {
+    const r = sh(args);
+    eq(r.status, 0, r.stderr);
+    return r.stdout.trim();
+  };
+  eq(JSON.parse(out(['decode', '-e', 'esri', ESRI])), Esri.decode(ESRI).paths[0].map(([x, y]) => [y, x]));
+  eq(JSON.parse(out(['decode', '-e', 'bing', BING])), Bing.decode(BING));
+  eq(JSON.parse(out(['decode', '-e', 'flexible', HERE])), Flex.decode(HERE).polyline);
+  eq(JSON.parse(out(['decode', '-e', 'auto', BING])), Bing.decode(BING));
+  eq(out(['encode', '-e', 'bing', '35.89431,-110.72522']), Bing.encode([[35.89431, -110.72522]]));
+  eq(out(['encode', '-e', 'esri', '--lnglat', '1,2']), Esri.encode([[1, 2]]));
+  eq(out(['decode', s]), JSON.stringify(pts));
+});
+
+test('the other encodings: -e flexible, esri, bing and auto', async () => {
+  for (const e of ['flexible', 'esri', 'bing', 'auto']) await load(e);
+  const esri = Esri.decode(ESRI).paths[0], bing = Bing.decode(BING), here = Flex.decode(HERE).polyline;
+  const yx = esri.map(([x, y]) => [y, x]);
+  // Esri's x, y is lng, lat: lat, lng out by default, as for the others.
+  eq(JSON.parse(run(['decode', '-e', 'esri', ESRI])), yx);
+  eq(JSON.parse(run(['decode', '--encoding=esri', '--lnglat', ESRI])), esri);
+  eq(JSON.parse(run(['decode', '-f', 'esri', '-f', 'geojson', ESRI])), { type: 'LineString', coordinates: esri });
+  eq(JSON.parse(run(['decode', '--format=bing', BING])), bing);
+  eq(run(['decode', '-e', 'bing', '-f', 'csv', BING]).split('\n')[1], '35.89431,-110.72522');
+  eq(JSON.parse(run(['decode', '-e', 'flexible', HERE])), here);
+  // z- and m-values stay after the coordinates.
+  eq(JSON.parse(run(['decode', '-e', 'esri', '+0+1+2+1+1+2|+1+3'])), [[2, 1, 3]]);
+  // Several lines, and --lines.
+  eq(JSON.parse(run(['decode', '-e', 'bing'], () => BING + '\n\n' + BING + '\n')), [bing, bing]);
+  const pairs = bing.map((p) => p.join()).join('\n');
+  eq(run(['decode', '-e', 'bing', '-f', 'lines'], () => BING + '\n' + BING), pairs + '\n\n' + pairs);
+  eq(run(['decode', '-e', 'esri', '--lines'], () => ESRI + '\n' + ESRI + '\n'), JSON.stringify(yx) + '\n' + JSON.stringify(yx));
+  eq(run(['decode', '-e', 'bing'], () => ''), '[]');
+  // auto picks the encoding per line.
+  eq(JSON.parse(run(['decode', '-e', 'auto'], () => [BING, ESRI, s, HERE].join('\n'))), [bing, yx, pts, here]);
+  // Encode, from lat,lng.
+  eq(run(['encode', '-e', 'bing', ...bing.map((p) => p.join())]), BING);
+  eq(run(['encode', '-e', 'esri', '--lnglat', ...esri.map((p) => p.join())]), Esri.encode(esri));
+  eq(run(['encode', '-e', 'esri', '-p', '5', '32.7,-117.2']), Esri.encode([[-117.2, 32.7]], { factor: 1e5 }));
+  eq(run(['encode', '-e', 'flexible', ...here.map((p) => p.join())]), HERE);
+  eq(run(['encode', '-e', 'flexible', '-p', '6', '1,2']), Flex.encode([[1, 2]], { precision: 6 }));
+  eq(run(['encode', '-e', 'bing'], () => JSON.stringify(bing)), BING);
+  eq(run(['encode', '-e', 'bing'], () => 'lat,lng\n' + pairs), BING);
+  eq(run(['encode', '-e', 'bing', '--lines'], () => JSON.stringify(bing) + '\n' + JSON.stringify(bing)), BING + '\n' + BING);
+  // Strict by default, --no-strict for decode.
+  throws(() => run(['decode', '-e', 'bing', 'vx1v!il']), 'char');
+  eq(JSON.parse(run(['decode', '-e', 'esri', '--no-strict', '+1+1+2!+3'])), [[2, 1]]);
+  throws(() => run(['decode', '-e', 'auto', BING.slice(0, -1)]), 'truncated');
+  eq(JSON.parse(run(['decode', '-e', 'auto', '--no-strict', BING.slice(0, -1)])).length, 3);
+  const e = throws(() => run(['decode', '-e', 'bing'], () => BING + '\nvx1v!il'), 'char');
+  eq(lineOf.get(e), 2);
+  // What doesn't apply.
+  throws(() => run(['decode', '-e', 'nope', s]));
+  throws(() => run(['decode', '-e', 'bing', '-p', '6', BING]));
+  throws(() => run(['encode', '-e', 'bing', '-p', '6', '1,2']));
+  throws(() => run(['encode', '-e', 'auto', '1,2']));
+  eq(run(['encode', '-e', 'bing', '-p', '5', '0,0']), 'A');
 });
 
 test('decode several lines', () => {

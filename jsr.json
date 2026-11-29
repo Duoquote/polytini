@@ -1,6 +1,6 @@
 {
   "name": "@duoquote/polytini",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "license": "MIT",
   "exports": {
     ".": "./src/deno.js",
@@ -19,9 +19,14 @@
     "./mapbox": "./src/mapbox.js",
     "./deckgl": "./src/deckgl.js",
     "./flexible": "./src/flexible.js",
+    "./esri": "./src/esri.js",
+    "./bing": "./src/bing.js",
     "./stream": "./src/stream.js",
     "./detect": "./src/detect.js",
     "./detect/land": "./src/detect-land.js",
+    "./detect/esri": "./src/detect-esri.js",
+    "./detect/bing": "./src/detect-bing.js",
+    "./detect/all": "./src/detect-all.js",
     "./cli": "./src/cli.js"
   },
   "publish": {

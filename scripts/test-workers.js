@@ -31,7 +31,7 @@ const DATE = '2026-11-20';
 // module through ?query imports). The package Worker covers /deckgl and
 // the WASM init paths.
 const SKIP = ['cli.test.js', 'leaflet.test.js', 'deckgl.test.js', 'wasm.test.js'];
-const FIXTURES = ['fixtures/vectors/', 'fixtures/presets/', 'fixtures/flexible/', 'fixtures/postgis.json', 'fixtures/real-world.csv'];
+const FIXTURES = ['fixtures/vectors/', 'fixtures/presets/', 'fixtures/flexible/', 'fixtures/esri/', 'fixtures/bing/', 'fixtures/postgis.json', 'fixtures/real-world.csv'];
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 // One fixed directory, emptied at the start of each run: on Windows workerd

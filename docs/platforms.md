@@ -247,6 +247,15 @@ What a bundle gets depends on what it imports, so the first rows are imports. Mi
 | `/lite`, `import { decode }` | 478 B | 297 B |
 | `/lite`, `import { encode }` | 505 B | 349 B |
 | `/lite`, `import { decode, encode }` | 937 B | 508 B |
+| `/flexible`, `import { decode }` | 2340 B | 1166 B |
+| `/flexible`, `import { encode }` | 2037 B | 1208 B |
+| `/flexible`, `import { decode, encode }` | 4068 B | 1978 B |
+| `/esri`, `import { decode }` | 3700 B | 1765 B |
+| `/esri`, `import { encode }` | 1847 B | 1047 B |
+| `/esri`, `import { decode, encode }` | 5316 B | 2504 B |
+| `/bing`, `import { decode }` | 1447 B | 915 B |
+| `/bing`, `import { encode }` | 1598 B | 969 B |
+| `/bing`, `import { decode, encode }` | 2782 B | 1522 B |
 
 Whole entries, every export:
 
@@ -261,7 +270,9 @@ Whole entries, every export:
 | leaflet | 3977 B | 1949 B |
 | turf | 4745 B | 2201 B |
 | presets | 818 B | 284 B |
-| flexible | 4301 B | 2112 B |
+| flexible | 4331 B | 2116 B |
+| esri | 5393 B | 2535 B |
+| bing | 2930 B | 1555 B |
 | stream | 8378 B | 3699 B |
 | stream, PolylineDecoder only | 3439 B | 1772 B |
 | google | 3955 B | 1953 B |
@@ -269,9 +280,13 @@ Whole entries, every export:
 | maplibre | 3069 B | 1584 B |
 | mapbox | 3065 B | 1586 B |
 | deckgl | 4180 B | 2018 B |
-| detect | 9487 B | 4116 B |
+| detect | 9777 B | 4242 B |
 | detect/land | 2382 B | 1713 B |
-| cli | 16116 B | 6967 B |
+| detect/esri | 4298 B | 2072 B |
+| detect/bing | 1781 B | 1105 B |
+| detect/all | 15582 B | 6299 B |
+| cli (what `-e google` loads) | 18706 B | 7917 B |
+| cli, with every encoding | 39432 B | 15688 B |
 
 The same imports with Rollup (node-resolve, commonjs, terser) and webpack 5 in production mode, gzipped, `import * as m` for every export (which also keeps the namespace object). From polyline-benchmark's `bench/size.js` on the 0.1.10 tarball, whose esbuild build keeps what it imports in a global, so its column is a little bigger than the one above:
 

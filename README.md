@@ -56,6 +56,25 @@ decode('_p~iF~ps|U_ulLnnqC_mqNvxq`@');                         // [[38.5, -120.2
 decode(osrmGeometry, { precision: 6, order: 'lnglat' });        // OSRM polyline6, as [lng, lat]
 ```
 
+## Formats
+
+Google's format is the main one. Three others each have their own import, and a bundle with one of them gets only that format's code:
+
+| Import | Format | Used by | Gzipped, decode and encode |
+|---|---|---|--:|
+| `@duoquote/polytini` | Google encoded polyline | Google Maps, OSRM, Valhalla, GraphHopper, Mapbox | 2,010 B |
+| `@duoquote/polytini/lite` | the same, precision 0 to 6 | small browser bundles | 508 B |
+| `@duoquote/polytini/flexible` | HERE Flexible Polyline | HERE Routing API v8; a drop-in for `@here/flexpolyline` | 1,978 B |
+| `@duoquote/polytini/esri` | Esri compressed geometry | ArcGIS network analysis results, like route directions | 2,504 B |
+| `@duoquote/polytini/bing` | Bing Maps point compression | Bing Maps Elevations and Geodata APIs (being retired) | 1,522 B |
+
+```js
+import { decode } from '@duoquote/polytini/esri';
+decode('+hf6de-1vvvvta+hs1url+mmo-5ie').paths[0]; // [[-117.195859109798, 32.73595158799831], ...], [x, y]
+```
+
+All of them are strict by default and take `{ strict: false, onIssue }`. `/detect/all` tells them apart (plain `/detect` sticks to Google and Flexible, to stay small), and the CLI reads and writes them with `-e esri` and so on. Details and the sources for each format: [docs/api.md](docs/api.md#other-formats).
+
 ## Speed
 
 From the [benchmark](https://github.com/Duoquote/polyline-benchmark)'s 29 November 2026 run with 0.1.12, on Bun, Node 22 to 26, Deno and Chrome. Encoding is 1.9 to 3.3 times as fast as the next library from 100 points up on every runtime (8 times at 100,000 points on Node 22 and 23), and 1.04 to 1.71 times at 10 points. Decoding is ahead on the real-world lines on every runtime except Chrome, where it's even, and on long lines on most runtimes. It's behind at 10 points everywhere except Bun, by 8 to 17%, and in Chrome from 10 to 100,000 points. A cell moved by 4 to 6% between rounds, and the hatched cells are inside that.
@@ -119,9 +138,8 @@ Options are a precision number or `{ precision, factor, order, strict, dimension
 | `@duoquote/polytini/openlayers` | Drop-in `ol/format/Polyline` that doesn't overwrite your geometry |
 | `@duoquote/polytini/maplibre`, `/mapbox` | GeoJSON sources, add a line layer, update it |
 | `@duoquote/polytini/deckgl` | deck.gl binary paths and polygons, no array per point |
-| `@duoquote/polytini/flexible` | HERE's Flexible Polyline, a drop-in for `@here/flexpolyline` |
 | `@duoquote/polytini/stream` | Decode a polyline as it downloads, encode points as they come, one polyline per line (NDJSON) |
-| `@duoquote/polytini/detect` | Work out a string's precision, coordinate order, values per point or HERE format, and decode it |
+| `@duoquote/polytini/detect` | Work out a string's precision, coordinate order, values per point or HERE format, and decode it; `/detect/all` also knows Esri and Bing |
 | `@duoquote/polytini/wasm` | Opt-in WebAssembly build, with batch calls |
 
 None of them import their map library; you pass it in or use what they return. Examples for each: [docs/integrations.md](docs/integrations.md).

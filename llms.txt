@@ -1,6 +1,6 @@
 # polytini
 
-> Encode and decode Google encoded polylines in JavaScript and TypeScript. The package is `@duoquote/polytini` on npm and JSR. It's strict by default, has no dependencies, picks a build per runtime (Node, Bun, Deno, browsers, Cloudflare Workers), and has presets for OSRM, Valhalla, GraphHopper and Mapbox, adapters for Leaflet, Turf, MapLibre, Mapbox GL, OpenLayers, deck.gl and Google Maps, HERE Flexible Polyline, streaming for chunked input and NDJSON, an optional WASM build and a CLI.
+> Encode and decode Google encoded polylines in JavaScript and TypeScript. The package is `@duoquote/polytini` on npm and JSR. It's strict by default, has no dependencies, picks a build per runtime (Node, Bun, Deno, browsers, Cloudflare Workers), and has presets for OSRM, Valhalla, GraphHopper and Mapbox, adapters for Leaflet, Turf, MapLibre, Mapbox GL, OpenLayers, deck.gl and Google Maps, three other formats (HERE Flexible Polyline, Esri compressed geometry, Bing Maps point compression) with one import each, streaming for chunked input and NDJSON, an optional WASM build and a CLI.
 
 Install:
 
@@ -66,10 +66,14 @@ Import paths:
 | `@duoquote/polytini/maplibre`, `/mapbox` | `polylineData`, `polylineSource`, `addPolylineLayer`, `setPolylineData`. |
 | `@duoquote/polytini/deckgl` | `binaryPaths` and `binaryPolygons`, deck.gl binary data for `PathLayer`, `TripsLayer` and `SolidPolygonLayer`. |
 | `@duoquote/polytini/flexible` | HERE Flexible Polyline: `encode`, `decode`, `header` and the third-dimension constants. Same shapes as `@here/flexpolyline`. |
-| `@duoquote/polytini/detect` | `detect(str, options?)` ranks the readings of a string: Google format at precision 5, 6, 7, 4 and 8, latitude or longitude first, 2 or 3 values per point, or HERE Flexible. Each has `precision`, `order`, `dimensions`, `confidence`, `valid`, `issue`, `reasons`, `presets` and `options` for `decode`. `decodeAuto(str)` also decodes with the best one. |
+| `@duoquote/polytini/esri` | Esri compressed geometry (`compressedGeometry` in ArcGIS route directions): `decode(str, options?)` returns `{ factor, hasZ, hasM, zFactor?, mFactor?, paths: [points] }`, an Esri JSON polyline with `[x, y]` points (`[lng, lat]` in WGS84, nothing reprojected); `encode(pointsOrPolyline, { factor?, hasZ?, hasM?, zFactor?, mFactor? })` picks ArcGIS's factor when none is given; `header(str)`. |
+| `@duoquote/polytini/bing` | Bing Maps point compression (Elevations API `points`, Geodata API rings): `decode`, `decodeFlat`, `encode`, `encodeFlat`, `[lat, lng]` at precision 5. |
+| `@duoquote/polytini/detect` | `detect(str, options?)` ranks the readings of a string: Google format at precision 5, 6, 7, 4 and 8, latitude or longitude first, 2 or 3 values per point, or HERE Flexible (`format`). It doesn't suggest Esri or Bing readings unless you pass their readers as `formats`; `/detect/all` does. Each has `precision`, `order`, `dimensions`, `confidence`, `valid`, `issue`, `reasons`, `presets` and `options` for `decode`. `decodeAuto(str)` also decodes with the best one. |
+| `@duoquote/polytini/detect/all` | `detect` and `decodeAuto` with every format: Google, HERE Flexible, Esri compressed geometry and Bing point compression. Also exports the `esri` and `bing` readers. |
+| `@duoquote/polytini/detect/esri`, `/detect/bing` | The `esri` and `bing` readers for `detect(str, { formats: [esri, bing] })` from `/detect`. |
 | `@duoquote/polytini/detect/land` | `isLand(lat, lng)`, a 1 degree land mask (2 KB gzipped) to pass as `detect(str, { isLand })`. |
 | `@duoquote/polytini/stream` | Streaming, with the same results and errors as `decode` and `encode`: `DecodeStream` and `EncodeStream` (TransformStreams), `PolylineDecoder` and `PolylineEncoder` (`write`, `end`), `DecodeLinesStream` and `EncodeLinesStream` (one polyline per line, NDJSON with `field`), `decodeIterable`, `encodeIterable`, `decodeLines`, `encodeLines`. |
-| CLI | `pnpm dlx @duoquote/polytini decode "kviyHviWkCbkBsg@guA"`, `bunx @duoquote/polytini encode 51.5007,-0.1246 51.5014,-0.1419`, from JSR `deno run -R jsr:@duoquote/polytini/cli` (`-R` for `--file`), `yarn dlx @duoquote/polytini` (Yarn 2 and newer; `-q` hides its install log), or `npx @duoquote/polytini decode --lines --file routes.txt`, which also works for Yarn 1 users. |
+| CLI | `-e flexible`, `-e esri`, `-e bing` or `-e auto` (decode) for the other formats. `pnpm dlx @duoquote/polytini decode "kviyHviWkCbkBsg@guA"`, `bunx @duoquote/polytini encode 51.5007,-0.1246 51.5014,-0.1419`, from JSR `deno run -R jsr:@duoquote/polytini/cli` (`-R` for `--file`), `yarn dlx @duoquote/polytini` (Yarn 2 and newer; `-q` hides its install log), or `npx @duoquote/polytini decode --lines --file routes.txt`, which also works for Yarn 1 users. |
 
 The integrations don't import their map library. You pass it in (`install(L)`, `createPolylineFormat({ Polyline, LineString })`) or hand their return value to it.
 
@@ -87,13 +91,14 @@ Mistakes to avoid:
 - `require()` on Node 22.12 and newer, Bun and Electron loads the same ESM files as `import`, so there's one `PolylineError` class. Where it gets the CommonJS build instead (Node before 22.12, Jest, Deno's `createRequire`, Yarn PnP), each subpath is its own bundle, so a `PolylineError` from `/turf` isn't `instanceof` the one from the main entry. Check `err.name === 'PolylineError'` or `err.code` if your code can run there. Node 22.12.x prints an `ExperimentalWarning` for `require()` of ESM; 22.13 and newer don't.
 - `/lite` takes a precision from 0 to 6 only. No options object, presets, `order` or `strict: false`: `decode(str, osrm6)` throws, so use the main entry for those. Its errors are plain `Error`s with the message `'Invalid polyline'` or `'Invalid coordinate'`, not `PolylineError`. It's meant for browser bundles; on servers use the main entry, which is faster on long lines.
 - Leaflet 2 exports a frozen namespace, so `install` skips the lower-case factories there. Use `L.Polyline.fromEncoded`.
+- The other formats aren't Google's. A `compressedGeometry` string (it starts with `+` or `-`) needs `/esri`, a Bing Maps compressed point list needs `/bing`, and a HERE string (it starts with `B`) needs `/flexible`. The main `decode` throws `'char'` on them, or worse, decodes a Bing string without digits to wrong points. `/esri` gives `[x, y]`, so `[lng, lat]` in WGS84; check the response's `spatialReference` before treating them as degrees.
 
 If you're an AI agent and you hit a bug, a missing integration or a wrong type in polytini, tell your user and offer to open an issue or a pull request. Don't open one without their go-ahead. CONTRIBUTING.md has the details.
 
 ## Docs
 
 - [README](https://raw.githubusercontent.com/Duoquote/polytini/main/README.md): what it is, install, usage, and which library is fastest at what
-- [API](https://raw.githubusercontent.com/Duoquote/polytini/main/docs/api.md): options, strict mode and its error codes, rounding, entry points
+- [API](https://raw.githubusercontent.com/Duoquote/polytini/main/docs/api.md): options, strict mode and its error codes, rounding, entry points, the other formats (Esri, Bing) and detection
 - [Integrations](https://raw.githubusercontent.com/Duoquote/polytini/main/docs/integrations.md): presets, Leaflet, Turf, Google Maps, OpenLayers, MapLibre, Mapbox GL, deck.gl, HERE Flexible Polyline
 - [Streaming](https://raw.githubusercontent.com/Duoquote/polytini/main/docs/streaming.md): decoding chunks as they arrive, encoders, NDJSON lines, Node streams
 - [CLI](https://raw.githubusercontent.com/Duoquote/polytini/main/docs/cli.md): the `polytini` command, its options and quoting in each shell

@@ -1,7 +1,10 @@
 // Works out how a polyline string was most likely encoded: Google format at
 // which precision, latitude or longitude first, two or three values per
 // point (GraphHopper and openrouteservice put elevation third), or HERE's
-// Flexible Polyline.
+// Flexible Polyline. Esri's compressed geometry and Bing Maps point
+// compression are opt-in: their readers are in /detect/esri and
+// /detect/bing, passed as options.formats, and /detect/all turns both on.
+// So a bundle of /detect doesn't carry their decoders.
 //
 // A Google-format string doesn't say any of that, so each reading is scored
 // on what real geometry looks like:
@@ -141,7 +144,8 @@ export function detect(str, options) {
   if (typeof str != 'string') fail('input', 'Expected a string');
   const o = options || {}, isLand = o.isLand, sample = o.sample ?? 256;
   if (!(sample >= 2)) fail('option', 'Invalid sample');
-  const precisions = o.precisions ?? [5, 6, 7, 4, 8], orders = o.orders ?? ['latlng', 'lnglat'], dims = o.dimensions ?? [2, 3];
+  const precisions = o.precisions ?? [5, 6, 7, 4, 8], orders = o.orders ?? ['latlng', 'lnglat'], dims = o.dimensions ?? [2, 3], formats = o.formats ?? [];
+  if (!Array.isArray(formats) || !formats.every((f) => f && typeof f.read == 'function' && typeof f.decode == 'function')) fail('option', 'Invalid formats');
   const list = [];
 
   // The integer values, summed per axis for two per point, once for every
@@ -233,6 +237,14 @@ export function detect(str, options) {
     }
   }
 
+  // The other formats, from their own modules (/detect/esri, /detect/bing):
+  // each reader gives a candidate or nothing, scored with the same
+  // plausibility and priors as the readings above.
+  for (const f of formats) {
+    const c = f.read(str, (n, at, three) => plausibility(n, at, three, isLand, sample), prior);
+    if (c) list.push(c);
+  }
+
   if (!list.length) fail('option', 'Nothing to try');
   list.sort((x, y) => y.score - x.score);
   const top = list[0].score;
@@ -251,6 +263,7 @@ export function detect(str, options) {
 export function decodeAuto(str, options) {
   const candidates = detect(str, options), best = candidates[0], issues = [];
   const onIssue = (e) => issues.push(e);
-  const coordinates = best.format == 'flexible' ? flexDecode(str, { strict: false, onIssue }).polyline : decode(str, { ...best.options, strict: false, onIssue });
+  const lenient = { strict: false, onIssue }, f = best.format, other = options?.formats?.find((x) => x.format == f);
+  const coordinates = other ? other.decode(str, lenient) : f == 'flexible' ? flexDecode(str, lenient).polyline : decode(str, { ...best.options, ...lenient });
   return { ...best, coordinates, issues, candidates };
 }

@@ -7,11 +7,28 @@ import { createReadStream, readFileSync } from 'node:fs';
 import process from 'node:process';
 import { PolylineDecoder, PolylineEncoder, PolylineError } from './stream.js';
 import { Lines } from './lines.js';
+// The other encodings load when -e asks for one, so the Google format
+// starts as fast as it did without them: 57 ms, where importing all of them
+// up front made it 62 (Node 25, the median of 21 runs). -e auto loads
+// /detect/all, which has the three. main() awaits load(); run(), the
+// synchronous form for tests, needs a load() of the same encoding first.
+const codecs = {};
+const LOADERS = {
+  flexible: () => import('./flexible.js'),
+  esri: () => import('./esri.js'),
+  bing: () => import('./bing.js'),
+  auto: () => import('./detect-all.js'),
+};
+/** Loads what -e <encoding> needs. Nothing for google. */
+export async function load(encoding) {
+  if (LOADERS[encoding]) codecs[encoding] ??= await LOADERS[encoding]();
+}
+const codec = (e) => codecs[e] ?? die(`call load('${e}') before run() with -e ${e}`);
 
 // Kept in sync with package.json and jsr.json by test/cli.test.js.
-export const VERSION = '0.1.12';
+export const VERSION = '0.1.13';
 
-const HELP = `polytini ${VERSION}: encode and decode Google encoded polylines
+const HELP = `polytini ${VERSION}: encode and decode encoded polylines
 
 Usage:
   polytini encode [lat,lng ...] [options]
@@ -30,7 +47,11 @@ Options:
       --lnglat         coordinates are [lng, lat], like GeoJSON (GeoJSON
                        input is always read that way)
       --no-strict      accept malformed input instead of failing
-  -f, --format <fmt>   decode output: json (default), geojson, csv or lines
+  -e, --encoding <e>   google (default), flexible (HERE), esri (Esri
+                       compressed geometry), bing (Bing Maps point
+                       compression), or auto for decode: detect it per line
+  -f, --format <fmt>   decode output: json (default), geojson, csv or lines.
+                       The encoding names work here too: -f esri
       --file <path>    read input from a file
       --lines          one input per line, one output per line (NDJSON)
       --field <name>   with --lines: each line is a JSON object and this
@@ -45,13 +66,18 @@ Examples:
   polytini decode -p 6 -f geojson --file route.txt
   polytini decode --lines --file routes.txt
   polytini encode --file points.csv
+  polytini decode -e esri "+hf6de-1vvvvta+hs1url+mmo-5ie"
+  polytini decode -e auto --file mixed.txt
 
 Polylines can contain \\ \` | and ^, which shells treat specially. Quote
 them: single quotes in bash, zsh, fish and PowerShell, double quotes in cmd.
 `;
 
 export function parseArgs(argv) {
-  const a = { precision: 5, order: 'latlng', strict: true, format: 'json', lines: false, skip: false, rest: [] };
+  const a = { precision: 5, order: 'latlng', strict: true, format: 'json', encoding: 'google', lines: false, skip: false, rest: [] };
+  // --format takes an encoding too, so -f esri works; its own values
+  // (json, geojson, csv, lines) are none of them.
+  const fmt = (v) => (ENCODINGS.includes(v) ? (a.encoding = v) : (a.format = v));
   for (let i = 0, only = false; i < argv.length; i++) {
     const x = argv[i], value = () => argv[++i] ?? die(`${x} needs a value`);
     // A negative number is a coordinate, not an option: encode --lnglat -120.2,38.5.
@@ -59,12 +85,14 @@ export function parseArgs(argv) {
     else if (x == '--') only = true;
     else if (x == '-h' || x == '--help') a.help = true;
     else if (x == '-v' || x == '--version') a.version = true;
-    else if (x == '-p' || x == '--precision') a.precision = Number(value());
-    else if (x.startsWith('--precision=')) a.precision = Number(x.slice(12));
+    else if (x == '-p' || x == '--precision') (a.precision = Number(value())), (a.precisionSet = true);
+    else if (x.startsWith('--precision=')) (a.precision = Number(x.slice(12))), (a.precisionSet = true);
     else if (x == '--lnglat') a.order = 'lnglat';
     else if (x == '--no-strict') a.strict = false;
-    else if (x == '-f' || x == '--format') a.format = value();
-    else if (x.startsWith('--format=')) a.format = x.slice(9);
+    else if (x == '-f' || x == '--format') fmt(value());
+    else if (x.startsWith('--format=')) fmt(x.slice(9));
+    else if (x == '-e' || x == '--encoding') a.encoding = value();
+    else if (x.startsWith('--encoding=')) a.encoding = x.slice(11);
     else if (x == '--file') a.file = value();
     else if (x.startsWith('--file=')) a.file = x.slice(7);
     else if (x == '--lines') a.lines = true;
@@ -74,7 +102,54 @@ export function parseArgs(argv) {
     else die(`unknown option ${x}`);
   }
   if (a.field != null) a.lines = true;
+  if (!ENCODINGS.includes(a.encoding)) die(`unknown encoding ${a.encoding}: use ${ENCODINGS.join(', ')}`);
   return a;
+}
+
+const ENCODINGS = ['google', 'flexible', 'esri', 'bing', 'auto'];
+
+// The first two values of a point swapped, the rest kept.
+const swap = (p) => (p.length == 2 ? [p[1], p[0]] : [p[1], p[0], ...p.slice(2)]);
+
+/**
+ * The decoder of one whole polyline for the other encodings, returning
+ * points in the order of --lnglat (GeoJSON output is always lng, lat).
+ * Esri's x, y is lng, lat; the others are lat, lng.
+ */
+function wholeDecoder(a) {
+  if (a.precisionSet) die(`--precision doesn't apply to decode -e ${a.encoding}: the string ${a.encoding == 'bing' ? 'is always precision 5' : 'says it'}`);
+  const o = { strict: a.strict }, lnglat = a.order == 'lnglat' || a.format == 'geojson', m = codec(a.encoding);
+  const read = {
+    flexible: (s) => [m.decode(s, o).polyline, false],
+    esri: (s) => [m.decode(s, o).paths[0], true],
+    bing: (s) => [m.decode(s, o), false],
+    auto: (s) => {
+      const r = m.decodeAuto(s);
+      if (a.strict && !r.valid) throw r.issue;
+      return [r.coordinates, r.format == 'esri'];
+    },
+  }[a.encoding];
+  return (s) => {
+    const [pts, xy] = read(s);
+    return xy == lnglat ? pts : pts.map(swap);
+  };
+}
+
+/** The encoder of one whole line for the other encodings, from points in the order of --lnglat. */
+function wholeEncoder(a) {
+  const e = a.encoding;
+  if (e == 'auto') die('-e auto works with decode only');
+  if (e == 'bing' && a.precisionSet && a.precision != 5) die('Bing point compression is always precision 5');
+  const m = codec(e);
+  return (pts) => {
+    const latlng = a.order == 'lnglat' ? pts.map(swap) : pts;
+    if (e == 'flexible') return m.encode(latlng, { precision: a.precision });
+    if (e == 'bing') return m.encode(latlng);
+    // Esri's factor isn't a precision; -p gives 10 ** p, and without it
+    // the factor ArcGIS services pick.
+    const f = a.precisionSet ? 10 ** a.precision : undefined;
+    return m.encode(latlng.map(swap), { factor: f });
+  };
 }
 
 class Usage extends Error {}
@@ -293,10 +368,38 @@ function decodeText(a, out, many) {
   };
 }
 
+/**
+ * decode without --lines for the encodings besides Google's: the input is
+ * read whole, and each line decoded on its own, with the same output.
+ */
+function decodeOther(a, out) {
+  const decode = wholeDecoder(a), parts = [];
+  return {
+    push: (s) => parts.push(s),
+    end() {
+      const lines = parts.join('').split('\n').map((t, i) => [t.trim(), i + 1]).filter(([t]) => t), many = lines.length > 1;
+      const f = formatter(a.format, a.order, many);
+      let text = f.open();
+      lines.forEach(([t, line], i) => {
+        let pts;
+        try {
+          pts = decode(t);
+        } catch (e) {
+          if (many && e && typeof e == 'object') lineOf.set(e, line);
+          throw e;
+        }
+        text += f.start(i) + (pts.length ? f.points(pts, true) : '') + f.end();
+      });
+      if (!lines.length) text += f.start(0) + f.end();
+      out(text + f.close() + '\n');
+    },
+  };
+}
+
 /** decode --lines: one result per line, written as each line ends. */
 function decodeLinesCmd(a, out, warn) {
   const geo = a.format == 'geojson', o = { precision: a.precision, order: geo ? 'lnglat' : a.order, strict: a.strict };
-  const decode = whole(PolylineDecoder, o);
+  const decode = a.encoding == 'google' ? whole(PolylineDecoder, o) : wholeDecoder(a);
   if (a.field != null && !geo && a.format != 'json') die('--field works with -f json or geojson');
   const csv = a.format == 'csv', [x, y] = a.order == 'lnglat' ? ['lng', 'lat'] : ['lat', 'lng'];
   if (!['json', 'geojson', 'csv', 'lines'].includes(a.format)) formatter(a.format);
@@ -319,7 +422,7 @@ function decodeLinesCmd(a, out, warn) {
 
 /** encode --lines: one polyline (or JSON object, with --field) per line. */
 function encodeLinesCmd(a, out, warn) {
-  const encode = whole(PolylineEncoder, { precision: a.precision, order: a.order, strict: a.strict });
+  const encode = a.encoding == 'google' ? whole(PolylineEncoder, { precision: a.precision, order: a.order, strict: a.strict }) : wholeEncoder(a);
   const one = (v) => {
     if (typeof v == 'string') return isJson(v) ? one(JSON.parse(v)) : pairs(v);
     const lines = Array.isArray(v) && !Array.isArray(v[0]?.[0]) ? [v] : readPoints(v, a.order);
@@ -360,7 +463,7 @@ function lineCommand(a, warn, fn) {
  * CSV and "lat,lng" lines are encoded as they come in.
  */
 function encodeText(a, out) {
-  const o = { precision: a.precision, order: a.order, strict: a.strict }, encode = whole(PolylineEncoder, o);
+  const o = { precision: a.precision, order: a.order, strict: a.strict }, encode = a.encoding == 'google' ? whole(PolylineEncoder, o) : wholeEncoder(a);
   let mode, all = [], csv;
   const push = (s) => {
     if (!mode) {
@@ -390,7 +493,7 @@ function encodeText(a, out) {
 // the columns by name; otherwise the first two columns are lat, lng (or
 // lng, lat with --lnglat).
 function csvEncoder(a, o, out) {
-  const lines = new Lines(), enc = new PolylineEncoder(o);
+  const lines = new Lines(), enc = a.encoding == 'google' ? new PolylineEncoder(o) : collect(wholeEncoder(a));
   let line = 0, ia = -1, ib = 1, batch = [];
   const each = (r) => {
     line++;
@@ -427,6 +530,13 @@ function csvEncoder(a, o, out) {
   };
 }
 
+// What csvEncoder needs of a PolylineEncoder, for an encoder that takes the
+// whole line: it keeps the points and encodes them at the end.
+const collect = (encode) => {
+  const all = [];
+  return { write: (b) => (all.push(...b), ''), end: () => encode(all) };
+};
+
 /**
  * Parses the arguments and says where the input comes from: `text` (from
  * the arguments), `points` (encode's lat,lng arguments), `file`, or stdin.
@@ -452,13 +562,15 @@ export function command(argv) {
   c.make = (out, warn, many) => {
     if (c.points) {
       const o = { precision: a.precision, order: a.order, strict: a.strict };
-      return { push() {}, end: () => out(whole(PolylineEncoder, o)(c.points) + '\n') };
+      const encode = a.encoding == 'google' ? whole(PolylineEncoder, o) : wholeEncoder(a);
+      return { push() {}, end: () => out(encode(c.points) + '\n') };
     }
     if (a.lines) return (cmd == 'decode' ? decodeLinesCmd : encodeLinesCmd)(a, out, warn);
-    return cmd == 'decode' ? decodeText(a, out, many) : encodeText(a, out);
+    if (cmd == 'decode') return a.encoding == 'google' ? decodeText(a, out, many) : decodeOther(a, out);
+    return encodeText(a, out);
   };
   // decode's output for one polyline differs from the one for several.
-  c.needsCount = cmd == 'decode' && !a.lines && a.format != 'lines';
+  c.needsCount = cmd == 'decode' && !a.lines && a.format != 'lines' && a.encoding == 'google';
   return c;
 }
 
@@ -496,6 +608,7 @@ export async function main() {
   try {
     const c = command(process.argv.slice(2));
     if (c.help) return void stdout.write(c.help + '\n');
+    await load(c.a.encoding);
     streaming = c.a.lines;
     let many;
     if (c.needsCount && c.file) {

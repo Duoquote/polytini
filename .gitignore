@@ -12,9 +12,14 @@ coverage/
 /leaflet/package.json
 /presets/package.json
 /flexible/package.json
+/esri/package.json
+/bing/package.json
 /stream/package.json
 /detect/package.json
 /detect/land/package.json
+/detect/esri/package.json
+/detect/bing/package.json
+/detect/all/package.json
 /google/package.json
 /maplibre/package.json
 /mapbox/package.json

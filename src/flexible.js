@@ -46,17 +46,23 @@ const E = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 // Character code to 6-bit value. 64 marks a character outside the alphabet,
 // so OR-ing every value together and testing for > 63 finds them all.
-const T = new Uint8Array(128).fill(64);
-for (let i = 0; i < 64; i++) T[E.charCodeAt(i)] = i;
+// A pure call, so a bundle that only encodes drops it: as a loop at the top
+// level it stayed in encode-only bundles with esbuild, Rollup and webpack.
+const T = /* @__PURE__ */ table();
+function table() {
+  const t = new Uint8Array(128).fill(64);
+  for (let i = 0; i < 64; i++) t[E.charCodeAt(i)] = i;
+  return t;
+}
 
 // The characters of every value below 1024, so one or two characters cost
 // one concatenation instead of a loop.
 // A pure call, so a bundle that only decodes (like /detect's) drops it.
 const C = /* @__PURE__ */ Array.from({ length: 1024 }, (_, z) => (z < 32 ? E[z] : E[(z & 31) | 32] + E[z >> 5]));
 
-// 10 ** p from parsed literals, so every factor is exact.
-const P = [];
-for (let p = 0; p < 16; p++) P[p] = +('1e' + p);
+// 10 ** p from parsed literals, so every factor is exact. Pure for the same
+// reason, so a bundle with only header() drops it.
+const P = /* @__PURE__ */ Array.from({ length: 16 }, (_, p) => +('1e' + p));
 
 // The characters of an unsigned value below 2^53. Float math, because the
 // bit operators would cut it to 32 bits.

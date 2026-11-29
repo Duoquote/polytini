@@ -2,6 +2,10 @@
 //   node scripts/detect-accuracy.js                 without a land mask
 //   node scripts/detect-accuracy.js --land          with @duoquote/polytini/detect/land
 //   node scripts/detect-accuracy.js --json
+//   node scripts/detect-accuracy.js --plain         with /detect instead of /detect/all
+// Every row runs through /detect/all, which has the Esri and Bing readers.
+// With --plain the Google and Flexible rows come out the same, and the Esri
+// and Bing rows at 0%, since /detect alone doesn't suggest them.
 // "Right" means the top candidate has the precision, order and number of
 // values per point the string was encoded with. Inputs:
 // - the 1000 real-world lines (precision 5, PostGIS output from routes in
@@ -13,12 +17,20 @@
 //   in 12 places, both hemispheres, near the antimeridian and the poles,
 //   at precision 5 and 6, and longitude first
 // - GraphHopper's elevation strings, and the tracks with an elevation
+// - the real-world lines and the tracks in the other formats: HERE's
+//   Flexible Polyline, Bing Maps point compression and Esri's compressed
+//   geometry (in degrees and in Web Mercator meters), plus Microsoft's
+//   examples and the responses of Esri's sample server
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { detect } from '../src/detect.js';
+import { detect as detectPlain } from '../src/detect.js';
+import { detect as detectAll } from '../src/detect-all.js';
 import { decode, encode } from '../src/web.js';
+import { encode as flexEncode } from '../src/flexible.js';
+import { encode as bingEncode } from '../src/bing.js';
+import { encode as esriEncode } from '../src/esri.js';
 import { gpsTrack } from '../test/fixtures-core.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -27,6 +39,7 @@ const args = process.argv.slice(2);
 const at = args.indexOf('--land'), file = args[at + 1];
 const maskFile = at < 0 ? null : file && !file.startsWith('--') ? pathToFileURL(resolve(file)).href : '../src/detect-land.js';
 const isLand = maskFile ? (await import(maskFile)).isLand : undefined;
+const plain = args.includes('--plain'), detect = plain ? detectPlain : detectAll;
 const options = { isLand };
 const read = (p) => readFileSync(root + p, 'utf8');
 const json = (p) => JSON.parse(read(p));
@@ -37,7 +50,7 @@ const realPts = realWorld.map((s) => decode(s));
 // [string, wanted reading] pairs per row.
 const rows = [];
 const row = (name, cases) => rows.push({ name, cases });
-const want = (precision, order = 'latlng', dimensions = 2) => ({ precision, order, dimensions });
+const want = (precision, order = 'latlng', dimensions = 2) => ({ format: 'google', precision, order, dimensions });
 
 row('Real-world lines, precision 5', realWorld.map((s) => [s, want(5)]));
 row('Real-world lines, re-encoded at precision 6', realPts.map((p) => [encode(p, 6), want(6)]));
@@ -101,9 +114,23 @@ const withZ = tracks.flatMap((t, i) => t.p5.slice(0, 20).map(([s], j) => {
 }));
 row('Generated tracks with elevation, precision 5', withZ);
 
+// The other formats. "Right" is only the format for them: each string says
+// its precision, or the format has only one.
+const as = (format) => ({ format });
+const mercator = ([lat, lng]) => [lng * 111319.49079327357, Math.log(Math.tan((90 + lat) * (Math.PI / 360))) * 6378137];
+const allTracks = tracks.flatMap((t) => t.p5.map(([s]) => decode(s)));
+row('Real-world lines, HERE Flexible Polyline', realPts.map((p) => [flexEncode(p), as('flexible')]));
+row('Real-world lines, Bing point compression', realPts.map((p) => [bingEncode(p), as('bing')]));
+row('Generated tracks, 12 places, Bing point compression', allTracks.map((p) => [bingEncode(p), as('bing')]));
+const msBing = json('test/fixtures/bing/microsoft.json');
+row("Microsoft's Bing examples", [msBing.elevations.encoded, msBing.v8.encoded, msBing.geodata.shape.split(',')[1]].map((s) => [s, as('bing')]));
+row('Real-world lines, Esri compressed geometry (WGS84)', realPts.map((p) => [esriEncode(p.map(([a, b]) => [b, a])), as('esri')]));
+row('Real-world lines, Esri compressed geometry (Web Mercator)', realPts.map((p) => [esriEncode(p.map(mercator)), as('esri')]));
+row("Esri's sample server responses", json('test/fixtures/esri/sandiego.json').responses.flatMap((r) => r.compressedGeometry.map((s) => [s, as('esri')])));
+
 const right = (s, w) => {
   const c = detect(s, options)[0];
-  return c.format == 'google' && c.precision == w.precision && c.order == w.order && c.dimensions == w.dimensions;
+  return w.format != 'google' ? c.format == w.format : c.format == 'google' && c.precision == w.precision && c.order == w.order && c.dimensions == w.dimensions;
 };
 const rate = (cases) => cases.filter(([s, w]) => right(s, w)).length / cases.length;
 const pct = (x) => (100 * x).toFixed(1) + '%';
@@ -121,9 +148,9 @@ t = performance.now();
 for (let i = 0; i < 50; i++) decode(long);
 const decodeMs = (performance.now() - t) / 50;
 
-if (args.includes('--json')) console.log(JSON.stringify({ land: !!isLand, rows: out, places, ms, decodeMs }, null, 2));
+if (args.includes('--json')) console.log(JSON.stringify({ import: plain ? '/detect' : '/detect/all', land: !!isLand, rows: out, places, ms, decodeMs }, null, 2));
 else {
-  console.log(`land mask: ${isLand ? 'yes' : 'no'}\n\n| Input | Lines | Right |\n|---|--:|--:|`);
+  console.log(`import: ${plain ? '/detect' : '/detect/all'}, land mask: ${isLand ? 'yes' : 'no'}\n\n| Input | Lines | Right |\n|---|--:|--:|`);
   for (const r of out) console.log(`| ${r.name} | ${r.n} | ${pct(r.rate)} |`);
   console.log('\n| Place | Precision 5 | Precision 6 | Longitude first |\n|---|--:|--:|--:|');
   for (const p of places) console.log(`| ${p.name} | ${pct(p.p5)} | ${pct(p.p6)} | ${pct(p.swapped)} |`);
