@@ -66,7 +66,10 @@ export const entries = [
   { name: 'maplibre', file: 'src/maplibre.js', platform: 'browser', budget: 1600 },
   { name: 'mapbox', file: 'src/mapbox.js', platform: 'browser', budget: 1600 },
   { name: 'deckgl', file: 'src/deckgl.js', platform: 'browser', budget: 2100 },
-  { name: 'cli', file: 'src/cli.js', platform: 'node', budget: 7140 },
+  // What the command loads for Google's format: the other encodings are
+  // imported when -e asks for one. Then the whole of it, as -e auto loads.
+  { name: 'cli (what -e google loads)', file: 'src/cli.js', platform: 'node', external: ['./flexible.js', './esri.js', './bing.js', './detect-all.js'], budget: 8235 },
+  { name: 'cli, with every encoding', file: 'src/cli.js', platform: 'node', budget: 16320 },
 ];
 
 export async function measure(e) {
@@ -76,7 +79,7 @@ export async function measure(e) {
     minify: true,
     format: 'esm',
     platform: e.platform,
-    external,
+    external: [...external, ...(e.external ?? [])],
     write: false,
     logLevel: 'silent',
   });
