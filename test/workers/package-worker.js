@@ -4,6 +4,8 @@
 import * as polytini from '@duoquote/polytini';
 import { osrm6, graphhopper3d } from '@duoquote/polytini/presets';
 import * as flexible from '@duoquote/polytini/flexible';
+import * as esri from '@duoquote/polytini/esri';
+import * as bing from '@duoquote/polytini/bing';
 import * as lite from '@duoquote/polytini/lite';
 import * as stream from '@duoquote/polytini/stream';
 import { detect, decodeAuto } from '@duoquote/polytini/detect';
@@ -21,6 +23,10 @@ const POINTS = [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]];
 // HERE's example from the flexible polyline README.
 const HERE = 'BFoz5xJ67i1B1B7PzIhaxL7Y';
 const HERE_POINTS = [[50.10228, 8.69821], [50.10201, 8.69567], [50.10063, 8.6915], [50.09878, 8.68752]];
+// A route direction from Esri's San Diego sample server, and Microsoft's
+// point compression example.
+const ESRI = '+hf6de-1vvvvta+hs1url+mmo-5ie+2rk-be+1jh+5n+sk+183';
+const BING = 'vx1vilihnM6hR7mEl2Q';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const close = (a, b) => a.length === b.length && a.every((p, i) => p.every((v, j) => Math.abs(v - b[i][j]) < 1e-9));
@@ -74,6 +80,8 @@ async function run() {
   check('flexible: decode', close(flexible.decode(HERE).polyline, HERE_POINTS));
   check('flexible: encode', flexible.encode({ polyline: HERE_POINTS }) === HERE);
   check('flexible: header', flexible.header(HERE).precision === 5);
+  check('esri: round trip', esri.encode(esri.decode(ESRI)) === ESRI && esri.decode(ESRI).paths[0].length === 5);
+  check('bing: round trip', bing.encode(bing.decode(BING)) === BING && bing.decode(BING).length === 4);
 
   const issues = [];
   polytini.decode(GOOGLE + '!', { strict: false, onIssue: (e) => issues.push(e) });

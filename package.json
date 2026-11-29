@@ -32,6 +32,11 @@
     "strava",
     "here flexible polyline",
     "flexpolyline",
+    "esri",
+    "arcgis",
+    "compressed geometry",
+    "bing maps",
+    "point compression",
     "wasm",
     "webassembly",
     "bun",
@@ -178,6 +183,26 @@
       "types": "./types/flexible.d.ts",
       "default": "./src/flexible.js"
     },
+    "./esri": {
+      "bun": "./src/esri.js",
+      "module-sync": "./src/esri.js",
+      "require": {
+        "types": "./dist/types/esri.d.cts",
+        "default": "./dist/esri.cjs"
+      },
+      "types": "./types/esri.d.ts",
+      "default": "./src/esri.js"
+    },
+    "./bing": {
+      "bun": "./src/bing.js",
+      "module-sync": "./src/bing.js",
+      "require": {
+        "types": "./dist/types/bing.d.cts",
+        "default": "./dist/bing.cjs"
+      },
+      "types": "./types/bing.d.ts",
+      "default": "./src/bing.js"
+    },
     "./stream": {
       "bun": "./src/stream.js",
       "module-sync": "./src/stream.js",
@@ -287,6 +312,8 @@
     "leaflet/package.json",
     "presets/package.json",
     "flexible/package.json",
+    "esri/package.json",
+    "bing/package.json",
     "stream/package.json",
     "detect/package.json",
     "detect/land/package.json",
@@ -320,6 +347,7 @@
     "@deck.gl/core": "^9.4.2",
     "@deck.gl/geo-layers": "^9.4.2",
     "@deck.gl/layers": "^9.4.2",
+    "@esri/arcgis-rest-routing": "^5.0.0",
     "@here/flexpolyline": "^0.1.0",
     "@maplibre/maplibre-gl-style-spec": "^26.11.0",
     "@turf/helpers": "^7.4.0",
@@ -328,6 +356,7 @@
     "@types/google.maps": "^3.67.0",
     "@types/leaflet": "^1.9.23",
     "binaryen": "^132.0.0",
+    "bing-point-encoder": "^1.0.0",
     "c8": "^12.0.0",
     "esbuild": "^0.28.2",
     "fast-check": "^4.11.0",

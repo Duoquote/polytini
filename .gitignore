@@ -12,6 +12,8 @@ coverage/
 /leaflet/package.json
 /presets/package.json
 /flexible/package.json
+/esri/package.json
+/bing/package.json
 /stream/package.json
 /detect/package.json
 /detect/land/package.json
