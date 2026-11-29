@@ -3,7 +3,7 @@
 // runtime won't compile bytes, simulated here by making WebAssembly's
 // compile functions throw. Each test imports its own copy of src/ (freshWasm),
 // because the instance is module state.
-import { test, eq, ok, throws, freshWasm, entries, wasmBuiltins } from './lib.js';
+import { test, eq, ok, throws, freshWasm, entries, wasmBuiltins, noSimd } from './lib.js';
 
 const google = '_p~iF~ps|U_ulLnnqC_mqNvxq`@';
 const pts = [[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]];
@@ -204,4 +204,83 @@ test('wasm: decodeMany on short and long lines', async () => {
       eq(got, want, `${name}: ${lines.map((l) => l.length).join(', ')} characters`);
     }
   }
+});
+
+// Without WebAssembly SIMD (Safari before 16.4), or without WebAssembly at
+// all, init and initSync compile nothing and every function runs the JS
+// core: the same results and errors as the default entry, at every length.
+// entries() has such a copy too, so the codec tests cover it as well.
+test('wasm: without SIMD, init resolves and everything runs in JS', async () => {
+  const all = await entries(), web = all.find((e) => e.name == 'web').api;
+  const call = (fn, ...x) => {
+    try {
+      return fn(...x);
+    } catch (e) {
+      return `${e.name} ${e.code} ${e.index} ${e.message}`;
+    }
+  };
+  const walk = Array.from({ length: 300 }, (_, i) => [38.5 + i / 1000, -120.2 - i / 700]);
+  const long = web.encode(walk);
+  const a = await noSimd((w) => w.init());
+  eq(noSimd.compiled, 0, 'nothing compiled by init');
+  const b = await noSimd((w) => w.initSync());
+  eq(noSimd.compiled, 0, 'nothing compiled by initSync');
+  const many = (r) => (typeof r == 'string' ? r : { coords: [...r.coords], starts: [...r.starts] });
+  for (const w of [a, b]) {
+    // A second init is free and stays on the JS core.
+    await w.init();
+    w.initSync();
+    for (const o of [undefined, 6, { order: 'lnglat' }, { strict: false }, { dimensions: 3 }]) {
+      for (const s of [google, long, long + '!', long.slice(0, -1), '']) {
+        eq(call(w.decodeFlat, s, o), call(web.decodeFlat, s, o), `decodeFlat ${s.length} ${JSON.stringify(o)}`);
+        eq(call(w.decodeLatLng, s, o), call(web.decodeLatLng, s, o), `decodeLatLng ${s.length} ${JSON.stringify(o)}`);
+      }
+      for (const l of [walk, [[1, 2], null], []]) {
+        eq(call(w.encode, l, o), call(web.encode, l, o), `encode ${l.length} ${JSON.stringify(o)}`);
+        eq(call(w.encodeFlat, l.flat(), o), call(web.encodeFlat, l.flat(), o), `encodeFlat ${l.length} ${JSON.stringify(o)}`);
+      }
+      const lines = [long, google, long];
+      const parts = lines.map((s) => call(web.decodeFlat, s, o));
+      if (typeof parts[0] != 'string') {
+        const d = (o?.dimensions ?? 2), starts = [0];
+        for (const p of parts) starts.push(starts.at(-1) + p.length / d);
+        eq(many(call(w.decodeMany, lines, o)), { coords: parts.flatMap((p) => [...p]), starts }, `decodeMany ${JSON.stringify(o)}`);
+      }
+      eq(call(w.encodeMany, [walk, walk.slice(0, 3)], o), call(() => [walk, walk.slice(0, 3)].map((l) => web.encode(l, o))), `encodeMany ${JSON.stringify(o)}`);
+    }
+    eq(call(w.decodeMany, [long, long + '!']), call(web.decodeFlat, long + '!'), 'decodeMany error');
+    eq(call(w.decodeMany, 'x'), call(all.find((e) => e.name == 'wasm').api.decodeMany, 'x'), 'decodeMany not an array');
+    eq(call(w.encodeMany, null), call(all.find((e) => e.name == 'wasm').api.encodeMany, null), 'encodeMany not lines');
+    const r = web.decodeFlat(long);
+    eq(w.encodeMany({ coords: r, starts: new Uint32Array([0, 100, 300]) }), [web.encodeFlat(r.subarray(0, 200)), web.encodeFlat(r.subarray(200))]);
+  }
+});
+
+// A compiled module from the caller (Workers) means the engine compiled it,
+// so init uses it without asking about SIMD.
+test('wasm: init(module) uses the module without checking SIMD', async () => {
+  const module = new WebAssembly.Module(await bytes());
+  const a = await noSimd((w) => w.init(module));
+  eq(noSimd.compiled, 1, 'init instantiates the module');
+  const b = await noSimd((w) => w.initSync(module));
+  eq(noSimd.compiled, 0, 'initSync compiles nothing more');
+  for (const w of [a, b]) {
+    eq(w.decodeMany([google]).coords[0], 38.5);
+    eq(w.encodeMany([pts]), [google]);
+  }
+});
+
+test('wasm: without WebAssembly at all, init falls back to JS', async () => {
+  const w = await fresh(), W = globalThis.WebAssembly;
+  delete globalThis.WebAssembly;
+  try {
+    w.initSync();
+    await w.init();
+  } finally {
+    globalThis.WebAssembly = W;
+  }
+  const walk = Array.from({ length: 300 }, (_, i) => [38.5 + i / 1000, -120.2 - i / 700]);
+  const s = w.encode(walk);
+  eq(w.decodeMany([s, google]).starts, new Uint32Array([0, 300, 303]));
+  eq(w.encodeMany([walk]), [s]);
 });

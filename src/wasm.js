@@ -111,13 +111,26 @@ const blocked = (e, module) => {
 };
 const compiled = (m) => m instanceof WebAssembly.Module;
 
+// Both modules use WebAssembly SIMD (128-bit), which Safari before 16.4
+// doesn't have. There, and where there's no WebAssembly at all, init
+// compiles nothing and every function calls the JS core (js below), with
+// the same results. The check validates a 15-byte module whose one type
+// takes a v128, once per init, unless the caller passed a compiled module.
+let js;
+const simd = (m) => {
+  try {
+    if (compiled(m) || WebAssembly.validate(bin('0061736d0100000001050160017b00'))) return 1;
+  } catch {}
+  js = SHORT = enc = Infinity;
+};
+
 /**
  * Instantiates the module. Safe to call more than once. Pass a compiled
  * WebAssembly.Module (or the .wasm bytes) where the runtime can't compile
  * the inlined bytes itself, like Cloudflare Workers.
  */
 export async function init(module) {
-  if (ex) return;
+  if (ex || js || !simd(module)) return;
   let r;
   try {
     r = await WebAssembly.instantiate(module || bin(bytes));
@@ -133,7 +146,7 @@ export async function init(module) {
 
 /** Synchronous init. Browsers allow it here because the module is small. */
 export function initSync(module) {
-  if (ex) return;
+  if (ex || js || !simd(module)) return;
   let m;
   try {
     m = compiled(module) ? module : new WebAssembly.Module(module || bin(bytes));
@@ -176,7 +189,7 @@ function run(str, f) {
 // moving the data in and out cost more than the work. About 30 points. With
 // string builtins decodeFlat has no cutoff: it was faster than the JS core
 // from 10 points up on Node and in Chrome and Deno.
-const SHORT = 128;
+let SHORT = 128;
 // Encode's cutoff, in characters like SHORT (4 per point). On Bun the core's
 // string building is slow once the string is read, so after init (see
 // ready) encode has no cutoff there: 10 and 20 points took 0.24 to 0.27 of
@@ -328,7 +341,7 @@ export function decodeMany(lines, o) {
     if (typeof lines[i] != 'string') return many(lines, o);
     len += lines[i].length;
   }
-  if (st.dims != 2) return many(lines, o);
+  if (st.dims != 2 || js) return many(lines, o);
   if (sx && (SB_DECODE_MANY || len < MANY_SHORT * count)) {
     // One call per line: 2 to 9% faster than one call on the joined lines.
     sroom(len * 8 + 16);
@@ -373,6 +386,7 @@ export function encodeMany(lines, o) {
   if (st.dims != 2) return toLines(lines).map((l) => slowEncode(l, f, ArrayBuffer.isView(l) ? 1 : 0));
   let coords, starts, count;
   if (Array.isArray(lines)) {
+    if (js) return lines.map((x) => jsEncode(x, o));
     count = lines.length;
     let n = 0;
     for (const l of lines) {
@@ -402,6 +416,7 @@ export function encodeMany(lines, o) {
   }
   ({ coords, starts } = lines ?? {});
   if (!coords || !starts) fail('input', 'Expected an array of lines or { coords, starts }');
+  if (js) return toLines(lines).map((l) => jsEncodeFlat(l, o));
   count = starts.length - 1;
   const n = coords.length >> 1;
   room(n * 16 + count * 8 + n * 14 + 64);
