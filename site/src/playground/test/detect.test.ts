@@ -48,6 +48,18 @@ describe("detect", () => {
     expect(d.candidates[0].lines[0][0]).toEqual([50.10228, 8.69821, 112.5])
   })
 
+  test("Esri compressed geometry and Bing point compression are recognized, and come out lat first", () => {
+    const route = repoJson("test/fixtures/esri/sandiego.json").responses[0].compressedGeometry.join("\n")
+    const e = detect(route).candidates[0]
+    expect(e.interp).toEqual({ format: "esri" })
+    expect(e.lines[1][0][0]).toBeCloseTo(32.736, 3)
+    expect(e.lines[1][0][1]).toBeCloseTo(-117.196, 3)
+    const ms = repoJson("test/fixtures/bing/microsoft.json")
+    const b = detect(ms.v8.encoded).candidates[0]
+    expect(b.interp).toEqual({ format: "bing" })
+    expect(b.lines[0][0]).toEqual([47.64285, -122.2067])
+  })
+
   test("a cut-off string still decodes, with the strict error and its index", () => {
     const c = detect("_p~iF~ps|U_ulLnnq").candidates[0]
     expect(c.interp).toMatchObject({ precision: 5 })

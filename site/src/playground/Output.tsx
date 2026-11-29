@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { encodeCollection, withElevation, type PolylineOut } from "./encode"
+import { encodeCollection, keepsElevation, withElevation, type PolylineOut } from "./encode"
 import { formatInfo, loadFormat, type FormatId } from "./formats"
 import type { Collection, Line } from "./model"
 
@@ -58,7 +58,7 @@ export function Output({
 
   const many = lines.length > 1
   const hasZ = useMemo(() => lines.some((l) => l.line.pts.some((p) => p.length > 2)), [lines])
-  const elevation = out.kind === "flexible" ? out.thirdDim !== 0 : out.dims === 3
+  const elevation = keepsElevation(out)
 
   // Only the selected line, with its feature's properties.
   const subject = useMemo<Collection>(() => {
@@ -129,13 +129,21 @@ export function Output({
     }
   }
 
-  const value = isPolyline ? (out.kind === "flexible" ? "p:flex" : `p:${out.precision}`) : format
+  const value = isPolyline ? (out.kind === "flexible" ? "p:flex" : out.kind === "esri" ? "p:esri" : out.kind === "bing" ? "p:bing" : `p:${out.precision}`) : format
   const pick = (v: string) => {
     setStatus(null)
     if (!v.startsWith("p:")) return onFormat(v as OutFormat)
     onFormat("polyline")
     const zFactor = out.kind === "google" ? out.zFactor : undefined
-    onOut(withElevation(v === "p:flex" ? { kind: "flexible", precision: 5, thirdDim: 0, thirdDimPrecision: 0 } : { kind: "google", precision: Number(v.slice(2)), dims: 2, zFactor }, elevation && hasZ))
+    const next: PolylineOut =
+      v === "p:flex"
+        ? { kind: "flexible", precision: 5, thirdDim: 0, thirdDimPrecision: 0 }
+        : v === "p:esri"
+          ? { kind: "esri", hasZ: false }
+          : v === "p:bing"
+            ? { kind: "bing" }
+            : { kind: "google", precision: Number(v.slice(2)), dims: 2, zFactor }
+    onOut(withElevation(next, elevation && hasZ))
   }
   // The input's own precision when it isn't one of the usual three.
   const precisions = [5, 6, 7, ...(out.kind === "google" && ![5, 6, 7].includes(out.precision) ? [out.precision] : [])]
@@ -159,6 +167,8 @@ export function Output({
                 </SelectItem>
               ))}
               <SelectItem value="p:flex">HERE Flexible Polyline</SelectItem>
+              <SelectItem value="p:esri">Esri compressed geometry</SelectItem>
+              <SelectItem value="p:bing">Bing Maps point compression</SelectItem>
             </SelectGroup>
             <SelectGroup>
               <SelectLabel>Text</SelectLabel>

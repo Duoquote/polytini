@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest"
 import { decode } from "@duoquote/polytini"
 import * as flexible from "@duoquote/polytini/flexible"
+import * as esri from "@duoquote/polytini/esri"
+import * as bing from "@duoquote/polytini/bing"
 import { fromLines, type Collection, type Pt } from "../model"
 import * as F from "../fixes"
 import { compact, douglasPeucker, visvalingam, deviation } from "../compact"
@@ -138,6 +140,16 @@ describe("compaction", () => {
 })
 
 describe("encode and stats", () => {
+  test("Esri and Bing output", () => {
+    const c = line([[38.5, -120.2, 10], [40.7, -120.95, 20]])
+    const esriOut: PolylineOut = { kind: "esri", hasZ: false }
+    const s = encodeCollection(c, esriOut)
+    expect(esri.decode(s).paths[0][0][0]).toBeCloseTo(-120.2, 6)
+    expect(esri.decode(encodeCollection(c, withElevation(esriOut, true))).paths[0][1][2]).toBeCloseTo(20, 6)
+    expect(encodeCollection(c, { kind: "bing" })).toBe(bing.encode([[38.5, -120.2], [40.7, -120.95]]))
+    expect(withElevation({ kind: "bing" }, true)).toEqual({ kind: "bing" })
+  })
+
   const c = line(decode(GOOGLE))
   test("Google at precision 5 and 6", () => {
     expect(encodeCollection(c, { kind: "google", precision: 5, dims: 2 })).toBe(GOOGLE)
