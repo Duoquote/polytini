@@ -1697,11 +1697,11 @@ So the mask isn't in `/detect` itself, and you pick it:
 | Mask | Gzipped | Longitude first, generated tracks |
 |---|--:|--:|
 | none | 0 B | 18.5% |
-| 3 degrees | 689 B | 40.7% |
-| 2 degrees | 993 B | 40.7% |
-| 1 degree (`/detect/land`) | 2,067 B | 49.0% |
+| 3 degrees | 628 B | 40.7% |
+| 2 degrees | 849 B | 40.7% |
+| 1 degree (`/detect/land`) | 1,713 B | 49.0% |
 
-`/detect` is 4,048 bytes gzipped: the core's decoder, `/flexible`'s decoder, the presets and the scoring. No other entry includes it. `scripts/landmask.js` builds the mask, with `--cell` for the other sizes.
+`/detect` is 4,116 bytes gzipped: the core's decoder, `/flexible`'s decoder, the presets and the scoring. No other entry includes it. `scripts/landmask.js` builds the mask, with `--cell` for the other sizes. Since 0.1.12 the mask is stored as run lengths in printable ASCII, one character for a run under 80 cells, two under 990 and three up to 8,280, instead of decimal numbers with commas: 1,713 bytes gzipped instead of 2,067, and the same answer for every cell.
 
 #### Limits
 
@@ -2080,7 +2080,7 @@ Instead of `--file`, stdin works too: `< routes.txt` or `cat routes.txt |` in ba
 Installed in a project, the command is `polytini`:
 
 ```
-polytini 0.1.11: encode and decode Google encoded polylines
+polytini 0.1.12: encode and decode Google encoded polylines
 
 Usage:
   polytini encode [lat,lng ...] [options]

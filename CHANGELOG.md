@@ -1,5 +1,96 @@
 # Changelog
 
+## 0.1.12
+
+Faster `encode` on every entry and runtime, faster `decodeFlat` in browsers and on `/web`, a faster `/wasm` (`encode` takes 0.42 to 0.85 of the time from 100 points up), and a `/detect/land` that's 354 bytes smaller. Every string, number and error is the same as in 0.1.11.
+
+The four changes were found by an outside AI agent's exploration branch (`explore/neon`) and verified independently before they shipped: a differential run against 0.1.11, the test suites, and paired benchmarks in Chrome, Firefox and WebKit as well as Node, Bun and Deno. The browsers found one problem the branch hadn't measured, so the `decodeFlat` change shipped in a different form:
+
+- Encode range check. The fast encode loops in the core, the `Buffer` and `TextDecoder` paths, `/stream` and `/openlayers` check `x * x + y * y < 2.88e17` instead of four comparisons against 2^29 - 1. The circle fits inside the old square (its radius is 536,656,314, under 536,870,911), so the few values between the two take the exact slow path, which gives the same string. NaN and Infinity fail the check like before. `/stream`'s encoder also rounds the way the core does now, and `scripts/exact-round.js` checks it there too. `/lite` and `/flexible` keep their checks: `/lite` has no slow path to fall back to, so a circle would make it throw on inputs it takes today, and leaving `/flexible` alone means its strings can't change.
+- `decodeFlat` without the counting pass. The core's loop used to read the string twice, once to count the values and once to decode them. Now it decodes into a reused scratch `Float64Array` (up to 1 MB) and copies the result out. The branch copied with `slice()`, which has a fixed cost of about 180 ns in Firefox 159 and 10 ns in WebKit 27: 10-point lines were 2.2 times slower in Firefox and 1.13 in WebKit, and Firefox's real-world lines 1.05. What shipped copies with a loop up to 127 points and with `set()` from a subarray above that, and that was faster than 0.1.11 in all three browsers at every length I measured, except Chrome at 10 and 20 points, where it was the same.
+- `/wasm`. Both modules encode both coordinates of a point in one 128-bit SIMD pass (scale, range check, rounding, delta and zigzag), the main module writes a 1- or 2-character value with one 16-bit store, and the decoders put a two-character `??` sentinel after the input, so the character loop has no bounds check and the first 5 bits of each value skip the loop. The modules are 1,242 and 1,039 bytes now (912 and 835 before).
+- `/detect/land` stores its run lengths as printable ASCII, one character for a run under 80 cells, two under 990 and three up to 8,280, instead of decimal numbers with commas. 1,713 bytes gzipped instead of 2,067, and `isLand` gives the same answer for all 64,800 cells.
+
+`/wasm` needs WebAssembly SIMD now. Where the engine doesn't have it (Safari before 16.4) or has no WebAssembly at all, `init()` and `initSync()` still succeed, compile nothing, and every function calls the JS core, with the same results. The check is `WebAssembly.validate` on a 15-byte module, once per `init()`, and a compiled module passed to `init(module)` skips it, so Workers work as before. It's 67 bytes gzipped. The test suite runs every codec test against a copy of `/wasm` initialized with `WebAssembly.validate` returning false, and Firefox 159 with WebAssembly turned off gave the main entry's results. See [docs/platforms.md](docs/platforms.md#without-simd).
+
+Checks: the differential against 0.1.11 compared about 2.5 million calls on Node 22, 24, 25 and 26, Bun 1.4.3 and Deno 2.5.4 (every entry, `/wasm` with and without string builtins and in its fallback mode, `/lite`, `/flexible`, `/stream`, `/detect`, `/detect/land`, `/presets` and the integrations, with values near the circle, in the corners of the old square, on half steps, and bad input) and found no difference. `scripts/exact-round.js` checked 24.8 billion values with no wrong rounding. 836 tests pass on Node 22, 24 and 26, Bun and Deno, and `npm run test:workers` passes in workerd, which compiles the SIMD module.
+
+Speed, time per call against 0.1.11, so 0.80 is 20% faster. Paired runs, 10 rounds of fresh processes or browser contexts alternating old and new (8 for the WebKit encode rerun and the `decodeFlat` copy variants), pinned to 4 cores at high priority, the fastest sample per process, with 95% intervals; "same" means the interval included 1.00. Node, Bun and Deno ran polytini's `bench/ab.js` with `--consume full --strings flat` on the main entry (node.js, bun.js, deno.js). `decodeFlat` was measured again on the final copy, so its rows come from that run. 0.1.11 against itself first: every interval included 1.00 except Deno's `decodeFlat` at 10 points (0.959 to 0.991), most within 3%, the widest 0.75 to 1.13 (Bun's `/wasm` `encode` at 100 points).
+
+| main entry | Node 22 | Node 24 | Node 26 | Bun 1.4.3 | Deno 2.5 |
+|---|--:|--:|--:|--:|--:|
+| `encode`, 10 points | 0.93 | 0.92 | 0.92 | same | same |
+| `encode`, 100 points | 0.80 | 0.79 | 0.80 | 0.94 | 0.88 |
+| `encode`, 10,000 points | 0.75 | 0.84 | 0.84 | 0.94 | 0.87 |
+| `encode`, real-world lines | 0.91 | 0.95 | 0.94 | 0.98 | 0.95 |
+| `encodeFlat`, 10,000 points | 0.83 | 0.84 | 0.82 | 0.96 | 0.80 |
+| `decodeFlat`, 10 points | 0.94 | same | 0.95 | 0.84 | 0.93 |
+| `decodeFlat`, 100 points | same | 0.97 | same | same | same |
+| `decodeFlat`, real-world lines | same | same | same | same | same |
+| `decodeLatLng`, 10 points | 0.97 | same | 0.98 | 0.89 | same |
+| `decodeLatLng`, real-world lines | same | same | same | same | same |
+
+On Node, Bun and Deno only lines under 64 characters (about 16 points) go through the core's `decodeFlat` loop; longer ones take the `Buffer` or `TextDecoder` path, which didn't change. Bun's `decodeLatLng` builds on `decodeFlat`, and its first run gave 1.03 (1.014 to 1.051) on the real-world lines, so I ran it again with 16 rounds: 0.992 (0.984 to 1.001), and 0.1.11 against itself 0.993 (0.983 to 1.003).
+
+The browsers through the research repo's harness, Chrome 159, Firefox 159 and WebKit 27.2 from playwright-core, every encoded string read afterwards. 0.1.11 against itself: every interval included 1.00 except three (Firefox's `decodeFlat` at 10,000 points and on the real-world lines, 0.97 and 0.98, and Chrome's `/wasm` `encodeMany`, 0.93), most within 3%, the widest 0.75 to 1.12.
+
+| browser entry | Chrome | Firefox | WebKit |
+|---|--:|--:|--:|
+| `encode`, 10 points | 0.97 | 0.95 | same |
+| `encode`, 100 points | 0.92 | 0.92 | 0.94 |
+| `encode`, 10,000 points | 0.89 | 0.95 | 0.91 |
+| `encode`, real-world lines | 0.96 | 0.92 | same |
+| `decodeFlat`, 10 points | same | 0.85 | 0.81 |
+| `decodeFlat`, 50 points | 0.89 | 0.85 | 0.81 |
+| `decodeFlat`, 100 points | 0.84 | 0.88 | 0.82 |
+| `decodeFlat`, 1,000 points | 0.82 | 0.76 | 0.73 |
+| `decodeFlat`, 10,000 points | 0.76 | 0.73 | 0.72 |
+| `decodeFlat`, real-world lines | 0.78 | 0.85 | 0.82 |
+| `decodeLatLng`, every length | same | same | same |
+
+`/web` (the core alone): `encode` 0.95 to 0.96 in Chrome, 0.88 to 0.92 in Firefox from 100 points (same at 10), 0.97 to 0.98 in WebKit; `decodeFlat` 0.78 to 0.94 in Chrome (the same at 50 points), 0.86 to 0.91 in Firefox and 0.74 to 0.82 in WebKit, from 10 points to the real-world lines.
+
+`/wasm`, with the same harnesses:
+
+| `/wasm` | Node 22 | Node 24 | Node 26 | Bun | Deno | Chrome | Firefox | WebKit |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| `encode`, 10 points | 0.72 | 0.81 | 0.77 | 0.90 | 0.75 | 0.77 | 0.96 | same |
+| `encode`, 100 points | 0.66 | 0.85 | 0.84 | 0.83 | 0.63 | 0.64 | 0.69 | 0.85 |
+| `encode`, 10,000 points | 0.52 | 0.54 | 0.54 | 0.64 | 0.55 | 0.54 | 0.72 | 0.64 |
+| `encode`, real-world lines | 0.76 | 0.42 | 0.42 | 0.42 | 0.56 | 0.55 | 0.52 | 0.48 |
+| `encodeFlat`, 10,000 points | 0.45 | 0.47 | 0.47 | 0.57 | 0.49 | 0.47 | 0.55 | 0.60 |
+| `decodeFlat`, 10 points | 0.96 | 0.94 | 0.91 | 0.85 | same | same | 0.85 | 0.81 |
+| `decodeFlat`, 100 points | 0.84 | 0.88 | 0.87 | 0.71 | 0.90 | 0.77 | 0.90 | 0.83 |
+| `decodeFlat`, 10,000 points | 0.81 | 0.85 | 0.84 | 0.68 | 0.84 | 0.83 | 0.85 | 0.77 |
+| `decodeFlat`, real-world lines | 0.86 | 0.87 | 0.85 | 0.79 | 0.87 | 0.91 | 0.84 | 0.86 |
+| `decodeMany`, real-world lines | 0.82 | 0.82 | 0.80 | 0.76 | 0.86 | 0.84 | 0.82 | 0.81 |
+| `encodeMany`, real-world lines | 0.77 | 0.42 | 0.42 | 0.41 | 0.75 | 0.76 | 0.50 | 0.46 |
+
+`decodeFlat` at 10 points goes through the core's loop where the string builtins aren't used (Bun, Firefox, WebKit), so it has the copy's numbers. The exploration branch had measured Bun there at 1.07; the copy made it 0.85. `decodeMany` and `encodeMany` on 1,000 lines of 20 points: 0.82 to 0.95 and 0.63 to 0.81 on Node, Bun and Deno.
+
+The `decodeFlat` copy variants, against 0.1.11 in the browser entry: `slice()` as the branch had it was 2.17, 1.67 and 1.18 in Firefox at 10, 20 and 50 points and 1.05 on the real-world lines, and 1.13 in WebKit at 10 points. A loop at every length won everywhere but lost 3 to 12% to `slice()` on long lines in Chrome and WebKit. `set()` at every length was 1.14 in Chrome at 20 points and 1.22 in WebKit at 10. Keeping the counting pass under 128 characters gave up the gain under 100 points. Every run is in `rel0112/results` in the research repo.
+
+Sizes, gzipped, from `node scripts/size.js`:
+
+| | 0.1.11 | 0.1.12 |
+|---|--:|--:|
+| `import { decode }` | 1,114 B | 1,114 B |
+| `import { encode }` | 1,489 B | 1,475 B |
+| `import { decode, encode }` | 2,010 B | 1,995 B |
+| `/web`, `import { decode, encode }` | 1,749 B | 1,734 B |
+| default / web, every export | 2,046 B | 2,096 B |
+| browser, every export | 2,315 B | 2,358 B |
+| node and bun, every export | 2,789 B | 2,839 B |
+| deno, every export | 2,711 B | 2,756 B |
+| wasm, every export | 5,715 B | 5,971 B |
+| stream | 3,725 B | 3,699 B |
+| detect | 4,050 B | 4,116 B |
+| detect/land | 2,067 B | 1,713 B |
+| deckgl | 1,958 B | 2,018 B |
+| cli | 6,992 B | 6,967 B |
+
+The encode check made every entry that encodes 11 to 27 bytes smaller, and the `decodeFlat` copy made every entry with `decodeFlat` 58 to 66 bytes bigger. `/wasm` grew by 256 bytes: 145 for the new modules, 67 for the fallback and 59 for the `decodeFlat` copy, less 15 from the encode check. The `deckgl` and `wasm` budgets went up to 2,100 and 6,000 bytes, and the budgets of the entries that got smaller came down to about 4% over their new size.
+
 ## 0.1.11
 
 Bug fixes in the encoders, for deltas of 2^30 units or more between two points. That's far beyond real map data: 2^30 units is 10,737 degrees at precision 5 and 1,073 degrees at precision 6, and two coordinates on Earth are never more than 360 degrees apart. For every other input the strings, numbers and errors are the same as in 0.1.10.
