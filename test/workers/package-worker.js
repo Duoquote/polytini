@@ -10,6 +10,7 @@ import * as lite from '@duoquote/polytini/lite';
 import * as stream from '@duoquote/polytini/stream';
 import { detect, decodeAuto } from '@duoquote/polytini/detect';
 import { isLand } from '@duoquote/polytini/detect/land';
+import * as detectAll from '@duoquote/polytini/detect/all';
 import { toFeature, fromGeoJSON } from '@duoquote/polytini/turf';
 import { polylineData, addPolylineLayer } from '@duoquote/polytini/maplibre';
 import { decodePath, encodePath } from '@duoquote/polytini/google';
@@ -88,6 +89,7 @@ async function run() {
   check('default: onIssue', issues.length === 1 && issues[0] instanceof polytini.PolylineError && issues[0].index === GOOGLE.length);
   check('detect: Google example', detect(GOOGLE)[0].precision === 5 && close(decodeAuto(GOOGLE).coordinates, POINTS));
   check('detect: flexible', detect(HERE)[0].format === 'flexible');
+  check('detect/all: esri and bing', detectAll.detect(ESRI)[0].format === 'esri' && detectAll.detect(BING)[0].format === 'bing' && !detect(ESRI).some((c) => c.format === 'esri'));
   check('detect/land', isLand(41, 29) && !isLand(0, 0) && detect(GOOGLE, { isLand })[0].precision === 5);
 
   // A fetch body in small pieces, the way a Worker gets one from upstream.

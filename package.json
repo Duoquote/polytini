@@ -233,6 +233,36 @@
       "types": "./types/detect-land.d.ts",
       "default": "./src/detect-land.js"
     },
+    "./detect/esri": {
+      "bun": "./src/detect-esri.js",
+      "module-sync": "./src/detect-esri.js",
+      "require": {
+        "types": "./dist/types/detect-esri.d.cts",
+        "default": "./dist/detect-esri.cjs"
+      },
+      "types": "./types/detect-esri.d.ts",
+      "default": "./src/detect-esri.js"
+    },
+    "./detect/bing": {
+      "bun": "./src/detect-bing.js",
+      "module-sync": "./src/detect-bing.js",
+      "require": {
+        "types": "./dist/types/detect-bing.d.cts",
+        "default": "./dist/detect-bing.cjs"
+      },
+      "types": "./types/detect-bing.d.ts",
+      "default": "./src/detect-bing.js"
+    },
+    "./detect/all": {
+      "bun": "./src/detect-all.js",
+      "module-sync": "./src/detect-all.js",
+      "require": {
+        "types": "./dist/types/detect-all.d.cts",
+        "default": "./dist/detect-all.cjs"
+      },
+      "types": "./types/detect-all.d.ts",
+      "default": "./src/detect-all.js"
+    },
     "./google": {
       "bun": "./src/google.js",
       "module-sync": "./src/google.js",
@@ -317,6 +347,9 @@
     "stream/package.json",
     "detect/package.json",
     "detect/land/package.json",
+    "detect/esri/package.json",
+    "detect/bing/package.json",
+    "detect/all/package.json",
     "google/package.json",
     "maplibre/package.json",
     "mapbox/package.json",

@@ -55,8 +55,12 @@ export const entries = [
   { name: '/bing, import { decode, encode }', code: imports('bing', 'decode, encode'), platform: 'browser', budget: 1585 },
   { name: 'stream', file: 'src/stream.js', platform: 'browser', budget: 3780 },
   { name: 'stream, PolylineDecoder only', code: "export { PolylineDecoder } from './src/stream.js'", platform: 'browser', budget: 1860 },
-  { name: 'detect', file: 'src/detect.js', platform: 'browser', budget: 4220 },
+  { name: 'detect', file: 'src/detect.js', platform: 'browser', budget: 4410 },
   { name: 'detect/land', file: 'src/detect-land.js', platform: 'browser', budget: 1790 },
+  // The readers alone, as an import next to /detect, and /detect/all.
+  { name: 'detect/esri', file: 'src/detect-esri.js', platform: 'browser', budget: 2155 },
+  { name: 'detect/bing', file: 'src/detect-bing.js', platform: 'browser', budget: 1150 },
+  { name: 'detect/all', file: 'src/detect-all.js', platform: 'browser', budget: 6550 },
   { name: 'google', file: 'src/google.js', platform: 'browser', budget: 2040 },
   { name: 'openlayers', file: 'src/openlayers.js', platform: 'browser', budget: 1100 },
   { name: 'maplibre', file: 'src/maplibre.js', platform: 'browser', budget: 1600 },

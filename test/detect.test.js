@@ -9,6 +9,9 @@ import { realWorldLines, gpsTrack } from './bench-fixtures.js';
 import * as localDetect from '../src/detect.js';
 import * as localLand from '../src/detect-land.js';
 import * as F from '../src/flexible.js';
+import * as Esri from '../src/esri.js';
+import * as Bing from '../src/bing.js';
+import * as All from '../src/detect-all.js';
 
 // In a Worker (scripts/test-workers.js) these are the packed package's.
 const { detect, decodeAuto } = globalThis.__polytiniTest?.detect ?? localDetect;
@@ -78,6 +81,66 @@ test('detect: HERE Flexible Polyline, by its header', () => {
   // Cut off: still the best reading, with the strict error.
   const cut = top('BFoz5xJ67i1B1B7PzIhaxL7');
   eq([cut.format, cut.valid, fields(cut.issue)], ['flexible', false, fields(thrown(() => F.decode('BFoz5xJ67i1B1B7PzIhaxL7')))]);
+});
+
+test('detect/all: Esri compressed geometry, by its signs', async () => {
+  const { responses } = await json('fixtures/esri/sandiego.json');
+  for (const r of responses) {
+    for (const s of r.compressedGeometry) {
+      const c = All.detect(s)[0], h = Esri.header(s);
+      eq([c.format, c.precision, c.factor, c.hasZ, c.hasM, c.dimensions, c.valid], ['esri', null, h.factor, false, r.hasM, r.hasM ? 3 : 2, true]);
+      ok(c.confidence > 0.99, s);
+      eq(All.decodeAuto(s).coordinates, Esri.decode(s).paths[0]);
+      // The reader alone does the same through /detect.
+      eq(detect(s, { formats: [All.esri] }), All.detect(s));
+    }
+  }
+  // Web Mercator meters aren't scored as geometry.
+  ok(All.detect(responses[1].compressedGeometry[2])[0].reasons[0].startsWith('not degrees'));
+  // Cut off: still Esri, with the strict error.
+  const cut = All.detect('+1lmo+1+2+3')[0];
+  eq([cut.format, cut.valid, fields(cut.issue)], ['esri', false, fields(thrown(() => Esri.decode('+1lmo+1+2+3')))]);
+  eq(All.decodeAuto('+1lmo+1+2+3').issues.length, 1);
+  // A bad header isn't Esri at all.
+  ok(!All.detect('+0+7').some((c) => c.format == 'esri'));
+});
+
+test('detect/all: Bing point compression, apart from Google and Flexible', async () => {
+  const ms = await json('fixtures/bing/microsoft.json');
+  for (const s of [ms.elevations.encoded, ms.v8.encoded, ms.geodata.shape.split(',')[1]]) {
+    const c = All.detect(s)[0];
+    eq([c.format, c.precision, c.order, c.dimensions, c.valid], ['bing', 5, 'latlng', 2, true]);
+    ok(c.confidence > 0.95, s);
+    eq(All.decodeAuto(s).coordinates, Bing.decode(s));
+    eq(detect(s, { formats: [All.bing] }), All.detect(s));
+  }
+  // Without digits or -, the string is valid Google format too, and the
+  // points decide.
+  const pts = gpsTrack({ points: 100, seed: 5, anchor: { lat: 47.6, lng: -122.3 }, precision: 5 }), b = Bing.encode(pts), g = encode(pts);
+  eq(All.detect(b)[0].format, 'bing');
+  eq(All.detect(g)[0].format, 'google');
+  const both = All.detect(g).find((c) => c.format == 'bing');
+  ok(!both || both.confidence < 0.01);
+  const cut = All.detect(ms.elevations.encoded.slice(0, -1))[0];
+  eq([cut.format, cut.valid, cut.issue.code], ['bing', false, 'truncated']);
+});
+
+test('detect: no Esri or Bing readings unless asked for', async () => {
+  const ms = await json('fixtures/bing/microsoft.json');
+  const esri = '+hf6de-1vvvvta+hs1url+mmo-5ie+2rk-be+1jh+5n+sk+183';
+  for (const s of [esri, ms.elevations.encoded, ms.v8.encoded, GOOGLE, 'BFoz5xJ67i1B1B7PzIhaxL7Y']) {
+    ok(detect(s).every((c) => c.format == 'google' || c.format == 'flexible'), s);
+    // Without the other formats, /detect/all gives the same as /detect.
+    const plain = detect(s);
+    eq(All.detect(s, { formats: [] }), plain);
+  }
+  // One reader, not the other.
+  ok(!detect(ms.v8.encoded, { formats: [All.esri] }).some((c) => c.format == 'bing'));
+  eq(detect(ms.v8.encoded, { formats: [All.bing] })[0].format, 'bing');
+  eq(detect(esri, { formats: [All.bing, All.esri] })[0].format, 'esri');
+  // Google's example reads the same with or without them.
+  eq(All.detect(GOOGLE).filter((c) => c.format == 'google').map(reading), detect(GOOGLE).filter((c) => c.format == 'google').map(reading));
+  for (const formats of [{}, 'esri', [null], [{ read() {} }], [{ decode() {} }]]) throws(() => detect(GOOGLE, { formats }), 'option', JSON.stringify(formats));
 });
 
 test('detect: a cut-off or damaged string, with the strict error and how far it got', () => {
