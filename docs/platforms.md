@@ -90,7 +90,7 @@ For a plain `<script>` tag, use the IIFE build. It sets a global `polytini` with
 
 ## WASM
 
-There's an opt-in WebAssembly build: a hand-written WAT module that assembles to 912 bytes, and since 0.1.5 a second one of 835 bytes that uses JS String Builtins (below). Both are inlined as hex (since 0.1.6; base64 before) so they load the same way in browsers, bundlers, Node, Bun and Deno. Nothing loads them unless you import `/wasm`:
+There's an opt-in WebAssembly build: a hand-written WAT module that assembles to 1,242 bytes, and since 0.1.5 a second one of 1,039 bytes that uses JS String Builtins (below). Since 0.1.12 both encode with WebAssembly SIMD, so engines without it get the JS core instead (see [Without SIMD](#without-simd)). Both are inlined as hex (since 0.1.6; base64 before) so they load the same way in browsers, bundlers, Node, Bun and Deno. Nothing loads them unless you import `/wasm`:
 
 ```js
 import { init, decodeFlat, decodeMany, encodeMany } from '@duoquote/polytini/wasm';
@@ -166,7 +166,15 @@ Detection is one compile with the option: an engine without the builtins ignores
 
 The 1.03 and 1.04 cells are the 64-bit sums (see the changelog): the old module added coordinates in 32 bits, which wrapped past 2^31, and real lines get there at precision 8 and up. The fix costs 2 to 4% on long decodes through that module, which is what Bun, and Node 24 and 26 for `decodeMany`, still use. The Node 22 runs were the noisiest, so most of its cells say "same" even where the median moved by 5 to 10%. The research repo has the commands and every round.
 
-What didn't: a Rust version that reads 8 bytes at a time with 64-bit tricks (SWAR) was 2.7 KB and 10 to 40% slower than the byte loop. Each value starts where the last one ended, and typical GPS values are 1 to 3 characters, so a byte loop with a well-predicted branch is already about 3 cycles per character. SIMD runs into the same chain, so I didn't ship it.
+What didn't: a Rust version that reads 8 bytes at a time with 64-bit tricks (SWAR) was 2.7 KB and 10 to 40% slower than the byte loop. Each value starts where the last one ended, and typical GPS values are 1 to 3 characters, so a byte loop with a well-predicted branch is already about 3 cycles per character. SIMD runs into the same chain when decoding, so the decoder is still a byte loop. Encoding has no such chain until the characters are written: since 0.1.12 the modules scale, range-check, round, subtract and zigzag both coordinates of a point in one 128-bit SIMD pass (`f64x2` and `i32x4`), and the main module writes a 1- or 2-character value with one 16-bit store.
+
+### Without SIMD
+
+The modules use 128-bit WebAssembly SIMD since 0.1.12. Every current engine has it: Chrome and Node since 2021 (Chrome 91, Node 16.4), Firefox 89, Safari 16.4, Bun, Deno and workerd. Older engines, Safari 15 and 16.0 to 16.3 in particular, can't compile the modules.
+
+There `init()` and `initSync()` still succeed, compile nothing, and every `/wasm` function calls the JS core (`src/core.js`) instead: the same strings, numbers and errors as the main entry, at the core's speed. The same happens where there's no `WebAssembly` at all. The check is `WebAssembly.validate` on a 15-byte module whose one type takes a `v128`, once per `init()`; a compiled `WebAssembly.Module` passed to `init(module)` skips it, because the engine already compiled it. Calls before `init()` behave as before: short lines work, longer ones throw the `'init'` error.
+
+The fallback is 67 bytes gzipped. The test suite runs every codec test against a copy of `/wasm` initialized while `WebAssembly.validate` returns false, and `test/wasm.test.js` checks that nothing is compiled there and that `init(module)` still uses the module. Firefox 159 with `javascript.options.wasm` off (no `WebAssembly` global) gave the main entry's results for every function.
 
 ## Cloudflare Workers
 

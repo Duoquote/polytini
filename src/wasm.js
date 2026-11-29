@@ -2,7 +2,8 @@
 // the functions are synchronous and take the same arguments as the main
 // entry, plus two batch functions for many lines in one call.
 //
-// Two modules, both under 1 KB, do the parsing and formatting:
+// Two modules of about 1 KB each (1,242 and 1,039 bytes, both with SIMD
+// encode loops) do the parsing and formatting:
 // - wasm/polytini.wat, everywhere. The glue keeps one instance and one
 //   memory for the whole program, grows it when an input doesn't fit, and
 //   moves strings through that memory with TextEncoder.encodeInto and
